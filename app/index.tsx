@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useCallback, useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   useWindowDimensions,
+  Alert,
 } from 'react-native';
 import {
   COLORS,
@@ -13,7 +14,7 @@ import {
   moodById,
   Track,
 } from '@/constants/moodflow';
-import { generateJourney, Journey, Stage } from '@/services/journey-generator';
+import { generateJourney, adaptDiscoverJourney, Journey, Stage } from '@/services/journey-generator';
 import { AIParsedResult } from '@/services/ai-prompt-parser';
 import { audioSynth } from '@/services/audio-service';
 
@@ -41,10 +42,12 @@ import GeneratingModal from '@/components/moodflow/ai-assistant/GeneratingModal'
 
 // Auth Screen
 import AuthScreen from '@/app/auth';
+import { signOut } from '@/services/authApi';
 
 export default function MoodFlowMain() {
-  const [authed, setAuthed] = useState(true);
-  const [userName, setUserName] = useState('Lợi');
+  const [authed, setAuthed] = useState(false);
+  const [userName, setUserName] = useState('');
+  const [accessToken, setAccessToken] = useState<string | null>(null);
 
   // App Navigation & Responsive
   const [page, setPage] = useState('home');
@@ -89,7 +92,7 @@ export default function MoodFlowMain() {
   const currentMood = moodById(state.moodFrom);
 
   // Trigger Journey Generation with 5-step animation
-  const triggerGenerateJourney = (customState?: typeof state) => {
+  const triggerGenerateJourney = useCallback((customState?: typeof state) => {
     const activeState = customState || state;
     setIsGenerating(true);
     setGenerationStep(0);
@@ -123,20 +126,23 @@ export default function MoodFlowMain() {
         return prev;
       });
     }, 600);
-  };
+  }, [state]);
 
-  const handlePlayTrack = (track: Track, stage?: Stage, stageIndex?: number) => {
-    setNowPlaying(track);
-    if (stage && stageIndex !== undefined && journey) {
-      setStageInfo({
-        index: stageIndex,
-        total: journey.stages.length,
-        title: stage.title,
-      });
-    }
-    setPlaying(true);
-    audioSynth.play();
-  };
+  const handlePlayTrack = useCallback(
+    (track: Track, stage?: Stage, stageIndex?: number) => {
+      setNowPlaying(track);
+      if (stage && stageIndex !== undefined && journey) {
+        setStageInfo({
+          index: stageIndex,
+          total: journey.stages.length,
+          title: stage.title,
+        });
+      }
+      setPlaying(true);
+      audioSynth.play();
+    },
+    [journey]
+  );
 
   const handleTogglePlay = () => {
     if (playing) {
@@ -182,9 +188,44 @@ export default function MoodFlowMain() {
       case 'dna':
         return <MusicDNAPage />;
       case 'discover':
-        return <DiscoverPage />;
+        return (
+          <DiscoverPage
+            userPreferences={{
+              moodFrom: state.moodFrom,
+              moodTo: state.moodTo,
+              activity: state.activity,
+            }}
+            onSelectJourney={(selected) => {
+              const adapted = adaptDiscoverJourney(selected);
+              setJourney(adapted);
+              setState({
+                moodFrom: selected.mood_from || 'calm',
+                moodTo: selected.mood_to || 'focus',
+                activity: selected.activity || 'coding',
+                duration: selected.duration_min || 60,
+              });
+              setPage('journey');
+            }}
+          />
+        );
       case 'mymusic':
-        return <MyMusicPage onPlayTrack={handlePlayTrack} />;
+        return (
+          <MyMusicPage
+            onPlayTrack={handlePlayTrack}
+            accessToken={accessToken ?? ''}
+            onSelectJourney={(selected) => {
+              const adapted = adaptDiscoverJourney(selected);
+              setJourney(adapted);
+              setState({
+                moodFrom: selected.mood_from || 'calm',
+                moodTo: selected.mood_to || 'focus',
+                activity: selected.activity || 'coding',
+                duration: selected.duration_min || 60,
+              });
+              setPage('journey');
+            }}
+          />
+        );
       case 'community':
         return <CommunityPage />;
       case 'stats':
@@ -202,12 +243,27 @@ export default function MoodFlowMain() {
       default:
         return null;
     }
-  }, [page, state, journey, userName, playing]);
+  }, [
+    page,
+    state,
+    journey,
+    userName,
+    accessToken,
+    handlePlayTrack,
+    triggerGenerateJourney,
+  ]);
 
   const handleLogout = () => {
     audioSynth.pause();
     setPlaying(false);
+    setAccessToken(null);
     setAuthed(false);
+    void signOut().catch((error) => {
+      Alert.alert(
+        'Lỗi đăng xuất',
+        error instanceof Error ? error.message : 'Không thể đăng xuất.'
+      );
+    });
   };
 
   // If user is not logged in, render AuthScreen

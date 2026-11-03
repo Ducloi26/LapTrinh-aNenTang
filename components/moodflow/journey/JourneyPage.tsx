@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, Mood, Track, moodById } from '@/constants/moodflow';
+import { COLORS, Track, moodById } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
 import MusicCard from '@/components/moodflow/journey/MusicCard';
 import { Journey, Stage, fmtMin } from '@/services/journey-generator';
@@ -29,7 +29,7 @@ export default function JourneyPage({
         <Icon name="sparkles" size={32} color={COLORS.faint} />
         <Text style={styles.emptyTitle}>Chưa có hành trình nào</Text>
         <Text style={styles.emptySub}>
-          Quay lại Trang chủ, chọn tâm trạng và nhấn "Tạo Music Journey của tôi"
+          Quay lại Trang chủ, chọn tâm trạng và nhấn &quot;Tạo Music Journey của tôi&quot;
           để bắt đầu.
         </Text>
       </View>
@@ -53,43 +53,50 @@ export default function JourneyPage({
       </View>
 
       {/* Timeline stages */}
-      <View style={styles.timelineWrap}>
-        <LinearGradient
-          colors={[from.colors[0], to.colors[to.colors.length - 1]]}
-          style={styles.verticalLine}
-        />
+      {journey.stages.length === 0 ? (
+        <View style={styles.emptyWrap}>
+          <Icon name="music" size={32} color={COLORS.faint} />
+          <Text style={styles.emptyTitle}>Hành trình chưa có bài hát</Text>
+          <Text style={styles.emptySub}>
+            Supabase chưa có bài hát nào được liên kết với hành trình này.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.timelineWrap}>
+          <LinearGradient
+            colors={[from.colors[0], to.colors[to.colors.length - 1]]}
+            style={styles.verticalLine}
+          />
 
-        {journey.stages.map((stage, i) => (
-          <View key={stage.key} style={styles.stageBlock}>
-            {/* Stage Icon Node */}
-            <View
-              style={[
-                styles.nodeIcon,
-                { borderColor: to.colors[0] },
-              ]}
-            >
-              <Text style={{ fontSize: 10 }}>{stage.emoji}</Text>
+          {journey.stages.map((stage, i) => (
+            <View key={stage.key} style={styles.stageBlock}>
+              <View
+                style={[
+                  styles.nodeIcon,
+                  { borderColor: to.colors[0] },
+                ]}
+              >
+                <Text style={{ fontSize: 10 }}>{stage.emoji}</Text>
+              </View>
+
+              <Text style={styles.stageRange}>{stage.range}</Text>
+              <Text style={styles.stageTitle}>
+                {stage.emoji} {stage.title}
+              </Text>
+
+              <View style={styles.trackList}>
+                {stage.tracks.map((t, ti) => (
+                  <MusicCard
+                    key={`${stage.key}-${ti}`}
+                    track={t}
+                    onPlay={() => onPlayTrack(t, stage, i)}
+                  />
+                ))}
+              </View>
             </View>
-
-            {/* Stage title */}
-            <Text style={styles.stageRange}>{stage.range}</Text>
-            <Text style={styles.stageTitle}>
-              {stage.emoji} {stage.title}
-            </Text>
-
-            {/* Tracks */}
-            <View style={styles.trackList}>
-              {stage.tracks.map((t, ti) => (
-                <MusicCard
-                  key={ti}
-                  track={t}
-                  onPlay={() => onPlayTrack(t, stage, i)}
-                />
-              ))}
-            </View>
-          </View>
-        ))}
-      </View>
+          ))}
+        </View>
+      )}
     </View>
   );
 }

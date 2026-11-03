@@ -86,7 +86,7 @@ export default function NowPlayingModal({
               <Text style={styles.reasonHeader}>
                 VÌ SAO GIAI ĐIỆU NÀY DÀNH CHO BẠN:
               </Text>
-              <Text style={styles.reasonText}>"{track.reason}"</Text>
+              <Text style={styles.reasonText}>&quot;{track.reason}&quot;</Text>
             </View>
 
             <View style={styles.actionRow}>

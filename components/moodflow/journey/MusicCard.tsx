@@ -6,10 +6,26 @@ import Icon from '@/components/moodflow/shared/Icon';
 interface MusicCardProps {
   track: Track;
   onPlay: () => void;
+  liked?: boolean;
+  onToggleLike?: () => void;
 }
 
-export default function MusicCard({ track, onPlay }: MusicCardProps) {
-  const [liked, setLiked] = useState(false);
+export default function MusicCard({
+  track,
+  onPlay,
+  liked: controlledLiked,
+  onToggleLike,
+}: MusicCardProps) {
+  const [internalLiked, setInternalLiked] = useState(false);
+  const isLiked = controlledLiked !== undefined ? controlledLiked : internalLiked;
+
+  const handleLikePress = () => {
+    if (onToggleLike) {
+      onToggleLike();
+    } else {
+      setInternalLiked(!internalLiked);
+    }
+  };
 
   return (
     <View style={styles.card}>
@@ -39,13 +55,14 @@ export default function MusicCard({ track, onPlay }: MusicCardProps) {
               <Icon name="play" size={12} color="#FFF" />
             </Pressable>
             <Pressable
-              onPress={() => setLiked(!liked)}
+              onPress={handleLikePress}
               style={styles.actionBtnTransparent}
+              accessibilityLabel={isLiked ? 'Bỏ thích bài hát' : 'Thích bài hát'}
             >
               <Icon
                 name="heart"
                 size={14}
-                color={liked ? '#F472B6' : COLORS.faint}
+                color={isLiked ? '#F472B6' : COLORS.faint}
               />
             </Pressable>
             <Pressable style={styles.actionBtnTransparent}>
@@ -56,7 +73,7 @@ export default function MusicCard({ track, onPlay }: MusicCardProps) {
 
         {/* Reason */}
         {track.reason ? (
-          <Text style={styles.reasonText}>"{track.reason}"</Text>
+          <Text style={styles.reasonText}>&quot;{track.reason}&quot;</Text>
         ) : null}
       </View>
     </View>
@@ -101,37 +118,35 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: COLORS.text,
+    marginBottom: 2,
   },
   meta: {
-    fontSize: 12.5,
+    fontSize: 12,
     color: COLORS.muted,
-    marginTop: 2,
   },
   actionRow: {
     flexDirection: 'row',
-    gap: 4,
     alignItems: 'center',
+    gap: 6,
   },
   actionBtn: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   actionBtnTransparent: {
     width: 28,
     height: 28,
-    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   reasonText: {
-    marginTop: 8,
-    fontSize: 12,
+    fontSize: 11,
     color: COLORS.faint,
-    lineHeight: 17,
+    marginTop: 6,
     fontStyle: 'italic',
   },
 });

@@ -5,7 +5,9 @@ import {
   TRACK_POOL,
   ACTIVITIES,
   StageTemplate,
+  moodById,
 } from '@/constants/moodflow';
+import { normalizeMoodId } from '@/utils/matchScore';
 
 export interface Stage {
   key: string;
@@ -85,4 +87,106 @@ export function generateJourney(params: {
   });
 
   return { stages, totalMin: t };
+}
+
+/**
+ * Chuyển đổi một lộ trình DiscoverJourney từ Supabase / Backend thành đối tượng Journey
+ * để phát nhạc và hiển thị chi tiết trong JourneyPage.
+ */
+interface JourneyTrackDetails {
+  title: string;
+  genre?: string | null;
+  duration_sec?: number | null;
+  cover_url?: string | null;
+  energy?: number | null;
+  artists?: { name?: string } | { name?: string }[] | null;
+  artist?: { name?: string } | { name?: string }[] | null;
+}
+
+interface JourneyDetails {
+  title: string;
+  mood_from: string | null;
+  mood_to: string | null;
+  activity: string | null;
+  duration_min: number | null;
+  journey_tracks?: {
+    stage_key?: string | null;
+    position?: number;
+    tracks: JourneyTrackDetails | null;
+  }[] | null;
+}
+
+export function adaptDiscoverJourney(discoverJourney: JourneyDetails): Journey {
+  const normTo = normalizeMoodId(discoverJourney.mood_to);
+  const toMood = moodById(normTo || 'focus');
+  const duration = discoverJourney.duration_min ?? 0;
+
+  const rows = [...(discoverJourney.journey_tracks ?? [])]
+    .filter((row) => row.tracks)
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  const template = pickTemplate(toMood.id);
+  const groupedTracks = new Map<string, Track[]>();
+
+  for (const row of rows) {
+    const rawTrack = row.tracks;
+    if (!rawTrack) continue;
+
+    const stageKey = row.stage_key || 'journey';
+    const artists = rawTrack.artists ?? rawTrack.artist;
+    const artistName = Array.isArray(artists)
+      ? artists[0]?.name
+      : artists?.name;
+    const durationSec = rawTrack.duration_sec ?? 0;
+    const track: Track = {
+      title: rawTrack.title,
+      artist: artistName ?? 'Chưa rõ nghệ sĩ',
+      genre: rawTrack.genre ?? 'Chưa rõ thể loại',
+      energy: rawTrack.energy ?? 50,
+      duration: `${Math.floor(durationSec / 60)}:${String(
+        durationSec % 60
+      ).padStart(2, '0')}`,
+      cover: rawTrack.cover_url ?? '',
+      mood: toMood.label,
+      reason: `Thuộc lộ trình: ${discoverJourney.title}`,
+    };
+
+    groupedTracks.set(stageKey, [
+      ...(groupedTracks.get(stageKey) ?? []),
+      track,
+    ]);
+  }
+
+  const templateByKey = new Map(template.map((stage) => [stage.key, stage]));
+  const stageKeys = [...groupedTracks.keys()];
+  const totalShare = stageKeys.reduce(
+    (sum, key) => sum + (templateByKey.get(key)?.share ?? 1),
+    0
+  );
+  let elapsedMin = 0;
+
+  const stages = stageKeys.map((key, index): Stage => {
+    const templateStage = templateByKey.get(key);
+    const startMin = elapsedMin;
+    const stageMin =
+      index === stageKeys.length - 1
+        ? duration - elapsedMin
+        : Math.round(
+            duration *
+              (templateStage?.share ?? 1) /
+              Math.max(totalShare, 1)
+          );
+    elapsedMin += stageMin;
+
+    return {
+      key,
+      emoji: templateStage?.emoji ?? '🎵',
+      title: templateStage?.title ?? key,
+      range: `${fmtMin(startMin)} – ${fmtMin(elapsedMin)}`,
+      startMin,
+      endMin: elapsedMin,
+      tracks: groupedTracks.get(key) ?? [],
+    };
+  });
+
+  return { stages, totalMin: duration };
 }
