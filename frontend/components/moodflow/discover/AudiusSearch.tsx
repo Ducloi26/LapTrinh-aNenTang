@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { COLORS } from '@/constants/moodflow';
+import { ACTIVITIES, COLORS, MOODS } from '@/constants/moodflow';
 import { usePlayer } from '@/contexts/PlayerContext';
 import { AudiusTrack, audiusToTrack, searchAudius } from '@/services/audius-search-service';
 
@@ -13,6 +13,8 @@ export default function AudiusSearch() {
   const [error, setError] = useState('');
   const [searched, setSearched] = useState(false);
   const [testMode, setTestMode] = useState(true);
+  const [moodId, setMoodId] = useState<string | null>(null);
+  const [activityId, setActivityId] = useState<string | null>(null);
   const term = useRef('');
   const search = async (more = false) => {
     if (busy || (!more && !query.trim())) return;
@@ -28,7 +30,28 @@ export default function AudiusSearch() {
   };
   return <View style={styles.panel}>
     <Text style={styles.title}>Nghe nhạc Audius</Text>
-    <Text style={styles.hint}>Khi phát, bài được thêm vào thư viện để lưu lịch sử và cập nhật Music DNA. Nghe ít nhất 5 giây rồi đổi bài hoặc dừng để lưu lượt nghe. Bản edit/remix có thể khác bản gốc.</Text>
+    <Text style={styles.hint}>Bài phát thành công sẽ tự thêm vào kho nhạc để dùng cho hành trình sau. Nghe ít nhất 5 giây rồi đổi bài hoặc dừng để lưu lịch sử. Bản edit/remix có thể khác bản gốc.</Text>
+    <Text style={styles.title}>Tâm trạng khi nghe (tùy chọn)</Text>
+    <View style={styles.row}>
+      {[{ id: null, label: 'Không chọn' }, ...MOODS].map(mood => (
+        <Pressable key={mood.id ?? 'none'} accessibilityRole="button"
+          accessibilityState={{ selected: moodId === mood.id }}
+          onPress={() => setMoodId(mood.id)} style={[styles.choice, moodId === mood.id && styles.choiceActive]}>
+          <Text style={styles.hint}>{mood.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+    <Text style={styles.title}>Hoạt động khi nghe (tùy chọn)</Text>
+    <View style={styles.row}>
+      {[{ id: null, label: 'Không chọn' }, ...ACTIVITIES].map(activity => (
+        <Pressable key={activity.id ?? 'none'} accessibilityRole="button"
+          accessibilityState={{ selected: activityId === activity.id }}
+          onPress={() => setActivityId(activity.id)} style={[styles.choice, activityId === activity.id && styles.choiceActive]}>
+          <Text style={styles.hint}>{activity.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+    <Text style={styles.hint}>Lựa chọn áp dụng khi bấm Phát và được giữ cho hàng đợi đó. Không chọn thì để trống.</Text>
     <View style={styles.row}>
       <TextInput value={query} onChangeText={setQuery} editable={!busy} maxLength={200}
         accessibilityLabel="Tìm nhạc Audius" placeholder="Tên bài, nghệ sĩ hoặc piano, ambient..."
@@ -44,7 +67,8 @@ export default function AudiusSearch() {
         <Text style={styles.title}>{song.title}</Text><Text style={styles.hint}>{song.artist} · {audiusToTrack(song).duration}</Text>
         <View style={styles.row}>
           <Pressable accessibilityRole="button" onPress={() => {
-            const queue = songs.map(s => ({ track: audiusToTrack(s), stageInfo: null }));
+            const queue = songs.map(s => ({ track: audiusToTrack(s), stageInfo: null,
+              historyContext: { moodId, activityId } }));
             playTrack(audiusToTrack(song), null, queue, songs.findIndex(s => s.sourceId === song.sourceId));
           }}><Text style={styles.link}>{nowPlaying?.audioUrl === song.audioUrl ? 'Đang chọn' : '▶ Phát'}</Text></Pressable>
           {!!song.shareUrl && <Text style={styles.link} onPress={() => void Linking.openURL(song.shareUrl)}>Audius ↗</Text>}
@@ -66,4 +90,6 @@ const styles = StyleSheet.create({
   song: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   info: { flex: 1, gap: 8 }, cover: { width: 64, height: 64, borderRadius: 8 },
   link: { color: COLORS.ok, paddingVertical: 6 },
+  choice: { borderWidth: 1, borderColor: COLORS.borderStrong, borderRadius: 16, paddingVertical: 6, paddingHorizontal: 10 },
+  choiceActive: { borderColor: COLORS.ok, backgroundColor: 'rgba(103,232,249,0.12)' },
 });

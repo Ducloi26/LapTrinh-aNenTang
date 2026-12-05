@@ -44,6 +44,7 @@ export default function BottomPlayer({
     isBuffering,
     historyError,
     historyEnabled,
+    analysisStatus,
     retryHistory,
     startGuestSession,
     guestSessionLoading,
@@ -229,6 +230,19 @@ export default function BottomPlayer({
       </View>
 
       {isBuffering && <Text style={styles.stageText}>Đang tải nhạc…</Text>}
+      {analysisStatus && (
+        <Text style={styles.stageText}>
+          {['queued', 'analyzing'].includes(analysisStatus.state)
+            ? 'Đang phân tích đặc tính âm thanh cho Music DNA…'
+            : analysisStatus.state === 'ready'
+              ? analysisStatus.features?.is_estimated
+                ? 'Đã cập nhật đặc tính âm thanh cho Music DNA (máy ước lượng).'
+                : 'Đặc tính âm thanh đã sẵn sàng cho Music DNA.'
+              : analysisStatus.state === 'failed' || analysisStatus.state === 'busy'
+                ? 'Chưa phân tích được bài. Nhạc vẫn phát; có thể thử lại khi phát bài lần sau.'
+                : ''}
+        </Text>
+      )}
 
       <View style={styles.settingsRow}>
         <View style={styles.presetList}>
@@ -292,7 +306,7 @@ export default function BottomPlayer({
           )}
         </View>
       )}
-      {historyEnabled && historyError && (
+      {historyError && (
         <View>
           <Text accessibilityRole="alert" style={styles.errorText}>
             {historyError}

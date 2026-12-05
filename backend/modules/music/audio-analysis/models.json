@@ -1,0 +1,14 @@
+{
+  "msd-musicnn-1.pb": {
+    "url": "https://essentia.upf.edu/models/feature-extractors/musicnn/msd-musicnn-1.pb",
+    "sha256": "cdea0722bcee7f731286843f2233e3aa69887bb5c3e2dce011eff55f38d04f3e"
+  },
+  "deam-msd-musicnn-2.pb": {
+    "url": "https://essentia.upf.edu/models/classification-heads/deam/deam-msd-musicnn-2.pb",
+    "sha256": "beb5eeb0909266eeb78b8d6bb1323b10829cf2fe55e3c01a13fa1846fa98b371"
+  },
+  "voice_instrumental-msd-musicnn-1.pb": {
+    "url": "https://essentia.upf.edu/models/classification-heads/voice_instrumental/voice_instrumental-msd-musicnn-1.pb",
+    "sha256": "eb762cc7ee6751b2ea32179d3716e2d60a1d1a9e615b7e3b8be8a6f79d71675e"
+  }
+}

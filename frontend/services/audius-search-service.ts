@@ -23,11 +23,16 @@ export function audiusToTrack(song: AudiusTrack): Track {
 export async function prepareAudiusTrack(track: Track): Promise<Track> {
   if (!track.audiusSourceId) return track;
   const session = getBackendSession();
-  if (!session) throw new Error('Đăng nhập để phát Audius và lưu lịch sử cho Music DNA.');
-  const response = await fetch(`${process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:5000'}/api/audius/tracks/${encodeURIComponent(track.audiusSourceId)}/import`, {
-    method:'POST', headers:{Authorization:`Bearer ${session.token}`},
-  });
-  const result = await response.json();
-  if (!response.ok || !result.success) throw new Error(result.error || 'Không lưu được bài Audius.');
-  return {...track,...result.data};
+  if (!session) throw new Error('Đăng nhập MoodFlow để thêm bài Audius vào kho và lưu lịch sử.');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`${process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:5000'}/api/audius/tracks/${encodeURIComponent(track.audiusSourceId)}/import`, {
+      method:'POST', headers:{Authorization:`Bearer ${session.token}`},
+      signal: controller.signal,
+    });
+    const result = await response.json();
+    if (!response.ok || !result.success) throw new Error(result.error || 'Không lưu được bài Audius.');
+    return {...track,...result.data};
+  } finally { clearTimeout(timeout); }
 }

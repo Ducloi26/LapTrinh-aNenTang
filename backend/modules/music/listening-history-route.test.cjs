@@ -21,11 +21,13 @@ test('rejects invalid tokens and caller-selected identity before database access
 });
 test('writes with verified actor and forwards the stable playback id for deduplication', async () => {
   const f = fixture();
-  const res = await f.request({userId:'user-a',playbackId:'stable-id',trackId:'track-a',listenedSec:8,durationSec:10,endReason:'ended',playedAt:'2026-11-03T00:00:00Z'});
+  const res = await f.request({userId:'user-a',playbackId:'stable-id',trackId:'track-a',listenedSec:8,durationSec:10,endReason:'ended',playedAt:'2026-11-03T00:00:00Z',moodId:'melancholy_chill',activityId:'deep_work'});
   assert.equal(res.body.success,true);
   assert.equal(f.calls[0].args.p_user_id,'user-a');
   assert.equal(f.calls[0].args.p_playback_id,'stable-id');
-  assert.equal(f.calls[0].name,'record_backend_listening_history');
+  assert.equal(f.calls[0].name,'record_backend_listening_history_with_context');
+  assert.equal(f.calls[0].args.p_mood_id,'melancholy_chill');
+  assert.equal(f.calls[0].args.p_activity_id,'deep_work');
 });
 test('missing migration reports a setup error instead of silently dropping history', async () => {
   const f = fixture({data:null,error:{code:'PGRST202'}});

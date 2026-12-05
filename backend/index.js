@@ -29,9 +29,7 @@ const JWT_SECRET = config.JWT_SECRET || 'moodflow_jwt_secret_token_key_2026';
 // 3. Middlewares
 app.use(cors());
 app.use(express.json());
-require('./listening-history-route')(app, { admin: supabaseAdmin, jwt, secret: JWT_SECRET });
-require('./audius-search-route')(app, { apiKey: config.AUDIUS_API_KEY, apiUrl: config.AUDIUS_API_URL || config.URL_audius, siteUrl: config.AUDIUS_SITE_URL });
-require('./audius-import-route')(app, { admin: supabaseAdmin, jwt, secret: JWT_SECRET, apiKey: config.AUDIUS_API_KEY, apiUrl: config.AUDIUS_API_URL || config.URL_audius });
+require('./modules/music')(app, { admin: supabaseAdmin, jwt, secret: JWT_SECRET, config });
 
 // Ghi log terminal đẹp mắt cho mỗi lượt gọi
 app.use((req, res, next) => {
@@ -847,7 +845,7 @@ app.get('/api/music-dna/:userId/listening-history', async (req, res) => {
       const { data, error } = await supabaseAdmin
         .from('listening_history')
         // Read existing track fields without requiring optional mood metadata.
-        .select('listened_sec, completed, played_at, tracks!inner(*, track_features(*), artists(name)), journeys(activity)')
+        .select('*, tracks!inner(*, track_features(*), artists(name)), journeys(activity, mood_from, mood_to)')
         .eq('user_id', decoded.id)
         .gte('played_at', since.toISOString())
         .gt('listened_sec', 0)

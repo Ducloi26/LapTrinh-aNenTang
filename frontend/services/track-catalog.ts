@@ -33,7 +33,7 @@ export function mapTrackCatalog(rows: TrackRow[]): MusicCatalog {
       duration: durationLabel(row.duration ?? row.duration_seconds ?? row.duration_sec),
       cover: String(row.cover_url || TRACK_POOL.acknowledge[0].cover),
       audioUrl: row.audio_url.trim(),
-      audiusSourceId: /https:\/\/api\.audius\.co\/v1\/tracks\/([a-z0-9]+)\/stream/i.exec(row.audio_url)?.[1],
+      audiusSourceId: /https:\/\/(?:api|discoveryprovider)\.audius\.co\/v1\/tracks\/([a-z0-9]+)\/stream/i.exec(row.audio_url)?.[1],
       energy,
       bpm: Number(details.bpm ?? row.tempo_bpm ?? row.bpm) || undefined,
     };

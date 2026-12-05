@@ -3,6 +3,7 @@ import type { PlaybackProgress } from './audio-engine.types';
 export interface ListeningContext {
   journeyId?: string | null;
   moodId?: string | null;
+  activityId?: string | null;
   stage?: string | null;
 }
 
@@ -39,6 +40,19 @@ function newPlaybackId() {
 export class ListeningHistoryTracker {
   private userId: string | null = null;
   private current: ActiveListen | null = null;
+  private audiusIds = new Map<string, string>();
+  private awaitingImport: ListeningRecord[] = [];
+
+  resolveAudiusTrack(sourceId: string, trackId: string) {
+    const key = `audius:${sourceId}`;
+    this.audiusIds.set(key, trackId);
+    const waiting = this.awaitingImport;
+    this.awaitingImport = [];
+    for (const record of waiting) {
+      if (record.trackId === key) this.save({ ...record, trackId });
+      else this.awaitingImport.push(record);
+    }
+  }
 
   constructor(
     private readonly save: (record: ListeningRecord) => void,
@@ -102,11 +116,15 @@ export class ListeningHistoryTracker {
     // Detach before enqueueing: end + next-track + stop must not insert twice.
     this.current = null;
     if (!listen?.userId || !listen.playedAt || listen.seconds < 5 || listen.duration <= 0) return;
-    this.save({
+    const record: ListeningRecord = {
       ...listen.context,
       userId: listen.userId, trackId: listen.trackId, playbackId: listen.playbackId,
       listenedSec: Math.floor(listen.seconds + 1e-6), durationSec: listen.duration,
       playedAt: listen.playedAt, endReason,
-    });
+    };
+    const resolved = this.audiusIds.get(record.trackId);
+    if (resolved) this.save({ ...record, trackId: resolved });
+    else if (record.trackId.startsWith('audius:')) this.awaitingImport.push(record);
+    else this.save(record);
   }
 }

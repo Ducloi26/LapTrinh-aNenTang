@@ -11,7 +11,7 @@ import { COLORS, GradientColors } from '@/constants/moodflow';
 import { validateRegister } from '@/utils/validation';
 import Field from '@/components/moodflow/Field';
 import PasswordStrength from '@/components/moodflow/PasswordStrength';
-import { supabase } from '@/lib/supabase';
+import { saveBackendSession } from '@/services/backend-session';
 
 interface Props {
   moodColors: GradientColors;
@@ -54,10 +54,7 @@ export default function RegisterForm({ moodColors, onSwitchToLogin, onRegisterSu
       }
 
       // 2. Lưu JWT Token và hồ sơ người dùng cục bộ
-      if (data.token && typeof localStorage !== 'undefined') {
-        localStorage.setItem('moodflow_token', data.token);
-        localStorage.setItem('moodflow_user', JSON.stringify(data.user));
-      }
+      saveBackendSession(data.token, data.user);
 
       onRegisterSuccess(data.user?.displayName || name);
     } catch (err: any) {

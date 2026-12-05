@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {PGlite}=require('../supabase/node_modules/@electric-sql/pglite');
+const {PGlite}=require('../../../supabase/node_modules/@electric-sql/pglite');
 test('backend adapter uses app_users, preserves transaction and blocks browser execution',async()=>{
   const db=new PGlite();
   const user='00000000-0000-4000-8000-000000000001',track='00000000-0000-4000-8000-000000000002';
@@ -17,7 +17,7 @@ test('backend adapter uses app_users, preserves transaction and blocks browser e
         track_id uuid references public.tracks,journey_id uuid references public.journeys,
         listened_sec int,completed boolean,skipped boolean,played_at timestamptz,playback_id text);
       insert into public.app_users values('${user}');insert into public.tracks values('${track}',0);`);
-    const sql=fs.readFileSync(path.join(__dirname,'sql/listening-history-backend.sql'),'utf8');
+    const sql=fs.readFileSync(path.join(__dirname,'../../sql/listening-history-backend.sql'),'utf8');
     await db.exec(sql);await db.exec(sql);
     const call=async(id,t=track)=>(await db.query(`select public.record_backend_listening_history($1,$2,$3,8,10,'ended',now()) as result`,[id,user,t])).rows[0].result;
     assert.equal((await call('playback-001')).recorded,true);

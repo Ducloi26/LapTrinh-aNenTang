@@ -2,10 +2,10 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {spawn}=require('node:child_process');
 const express=require('express');
-const ts=require('../frontend/node_modules/typescript');
-const root=path.resolve(__dirname,'../frontend/services');
+const ts=require('../../../frontend/node_modules/typescript');
+const root=path.resolve(__dirname,'../../../frontend/services');
 const sources={};
-for(const name of ['player-service','audio-service','audio-presets','audio-engine.types','track-source','audio-engine','audius-search-service','backend-session','listening-history-tracker']){
+for(const name of ['player-service','audio-service','audio-presets','audio-engine.types','track-source','audio-engine','audius-search-service','audius-library-sync','backend-session','listening-history-tracker']){
   sources[name]=ts.transpileModule(fs.readFileSync(path.join(root,name==='audio-engine'?'audio-engine.web.ts':`${name}.ts`),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 }
 const html=`<body><pre id="result">pending</pre><script>
@@ -31,7 +31,7 @@ window.verification=(async()=>{
  document.getElementById('result').textContent=JSON.stringify(result);
 })().catch(e=>document.getElementById('result').textContent=JSON.stringify({passed:false,error:e.message}));
 </script>`;
-const app=express(),config=require('./config').loadConfig();
+const app=express(),config=require('../../config').loadConfig();
 require('./audius-search-route')(app,{apiKey:config.AUDIUS_API_KEY,apiUrl:config.AUDIUS_API_URL||config.URL_audius,siteUrl:config.AUDIUS_SITE_URL});
 app.get('/',(_req,res)=>res.type('html').send(html));
 const server=app.listen(0,'127.0.0.1',()=>void run());

@@ -3,13 +3,22 @@ function sourceUuid(kind, id) {
   const hex = crypto.createHash('sha256').update(`moodflow:audius:${kind}:${id}`).digest('hex');
   return `${hex.slice(0,8)}-${hex.slice(8,12)}-5${hex.slice(13,16)}-a${hex.slice(17,20)}-${hex.slice(20,32)}`;
 }
-module.exports = function register(app, { admin, jwt, secret, apiKey, apiUrl, fetchImpl = globalThis.fetch }) {
+module.exports = function register(app, { admin, jwt, secret, apiKey, apiUrl, analysis, fetchImpl = globalThis.fetch }) {
   if (!apiUrl) throw new Error('Cần cấu hình AUDIUS_API_URL trong backend/.env');
   const base = new URL(apiUrl);
   if (base.protocol !== 'https:' || !['api.audius.co', 'discoveryprovider.audius.co'].includes(base.hostname)) {
     throw new Error('AUDIUS_API_URL must use an official Audius HTTPS host');
   }
   const root = base.href.replace(/\/$/, '');
+  if (analysis) app.get('/api/audius/tracks/:sourceId/analysis', async(req,res)=>{
+    try {
+      const token=(req.headers.authorization || '').replace(/^Bearer /,'');
+      if(!jwt.verify(token,secret)?.id)throw Error('No user');
+    } catch {return res.status(401).json({success:false,error:'Đăng nhập để xem trạng thái phân tích.'});}
+    if(!/^[a-z0-9]{1,40}$/i.test(req.params.sourceId))return res.status(400).json({success:false,error:'ID Audius không hợp lệ.'});
+    try {return res.json({success:true,data:await analysis.status(sourceUuid('track',req.params.sourceId))});}
+    catch {return res.status(503).json({success:false,error:'Chưa tải được trạng thái phân tích âm thanh.'});}
+  });
   app.post('/api/audius/tracks/:sourceId/import', async (req, res) => {
     try {
       const token = (req.headers.authorization || '').replace(/^Bearer /, '');
@@ -43,8 +52,9 @@ module.exports = function register(app, { admin, jwt, secret, apiKey, apiUrl, fe
           is_estimated:true},{onConflict:'track_id',ignoreDuplicates:true});
         if (feature.error) throw feature.error;
       }
+      const analysisStatus=analysis?.enqueue({id,sourceId:t.id});
       return res.json({success:true,data:{id,title:row.title,artist:t.user.name,genre:row.genre,cover:row.cover_url || '',
-        audioUrl:row.audio_url,durationSec:row.duration_sec,bpm}});
+        audioUrl:row.audio_url,durationSec:row.duration_sec,bpm,analysis:analysisStatus}});
     } catch(e) {
       return res.status(502).json({success:false,error:e.code === '42501'
         ? 'Backend thiếu quyền nhập nhạc. Chạy backend/sql/audius-import-permissions.sql trong Supabase SQL Editor.'

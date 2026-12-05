@@ -7,6 +7,9 @@ import { ListeningContext, ListeningHistoryTracker } from '@/services/listening-
 import { ListeningHistoryWriter } from '@/services/listening-history-service';
 import { supabase } from '@/lib/supabase';
 import { getBackendSession } from '@/services/backend-session';
+import { bindListeningAccount } from '@/services/listening-account';
+import { watchAudiusAnalysis, AudiusAnalysisStatus } from '@/services/audius-analysis-service';
+import { rememberTrack, selectionKey } from '@/services/track-selection';
 import { AppState } from 'react-native';
 import { ensureGuestSession, guestSessionErrorMessage } from '@/services/guest-session';
 
@@ -57,6 +60,9 @@ interface PlayerContextValue {
   guestSessionLoading: boolean;
   guestSessionError: string | null;
   queueEndCount: number;
+  analysisStatus: AudiusAnalysisStatus | null;
+  catalogRevision: number;
+  recentTrackIds: string[];
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -65,11 +71,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [writer] = useState(() => new ListeningHistoryWriter());
   const [service] = useState(() => new PlayerService(new ListeningHistoryTracker((record) => writer.enqueue(record))));
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const [recentTrackIds, setRecentTrackIds] = useState<string[]>([]);
   const [historyEnabled, setHistoryEnabled] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [guestSessionLoading, setGuestSessionLoading] = useState(false);
   const [guestSessionError, setGuestSessionError] = useState<string | null>(null);
   const [queueEndCount, setQueueEndCount] = useState(0);
+  const [analysisSourceId, setAnalysisSourceId] = useState<string | null>(null);
+  const [analysisStatus, setAnalysisStatus] = useState<AudiusAnalysisStatus | null>(null);
   const [queue, setQueue] = useState<PlayerQueueEntry[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [status, setStatus] = useState<PlaybackProgress>({ position: 0, duration: 0, isPlaying: false, isBuffering: false });
@@ -101,11 +112,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     wantsPlay.current = autoPlay;
     setCurrentIndex(index);
     setError(null);
+    setAnalysisSourceId(null);
+    setAnalysisStatus(null);
     const loading = service.load(entry.track, entry.historyContext);
     pendingLoad.current = loading;
     try {
       await loading;
       if (version !== request.current || !mounted.current) return;
+      setAnalysisSourceId(entry.track.id ? entry.track.audiusSourceId ?? null : null);
       if (wantsPlay.current) {
         await service.play();
         if (version === request.current && !wantsPlay.current) service.pause();
@@ -118,28 +132,52 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [reportError, service]);
 
   useEffect(() => {
+    if (!analysisSourceId) return;
+    return watchAudiusAnalysis(analysisSourceId, (analysis) => {
+      setAnalysisStatus(analysis);
+      if (analysis.state !== 'ready' || !analysis.features) return;
+      // Database features changed: refresh any open Music DNA view, even after the listen ended.
+      setHistoryRevision(version => version + 1);
+      setCatalogRevision(version => version + 1);
+      const energy = analysis.features.energy;
+      if (Number.isFinite(energy)) {
+        const entries = queueRef.current.map(entry => entry.track.audiusSourceId === analysisSourceId
+          ? { ...entry, track: { ...entry.track, energy } } : entry);
+        queueRef.current = entries;
+        setQueue(entries);
+      }
+    });
+  }, [analysisSourceId]);
+
+  useEffect(() => {
     mounted.current = true;
     const offHistory = writer.onStatus((message) => {
       setHistoryError(message);
       if (message === null) setHistoryRevision((version) => version + 1);
     });
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      const userId = getBackendSession()?.userId ?? session?.user.id ?? null;
+    const offImportStatus = service.onImportStatus(setImportError);
+    const offImported = service.onImported((track) => {
+      if (queueRef.current[indexRef.current]?.track.audiusSourceId === track.audiusSourceId) setAnalysisSourceId(track.audiusSourceId ?? null);
+      const entries = queueRef.current.map(entry => entry.track.audiusSourceId === track.audiusSourceId
+        ? { ...entry, track: { ...entry.track, ...track } } : entry);
+      queueRef.current = entries;
+      setQueue(entries);
+      setCatalogRevision(version => version + 1);
+    });
+    const offAccount = bindListeningAccount(supabase.auth, (userId) => {
       service.setHistoryUser(userId);
       setHistoryEnabled(Boolean(userId));
-      if (session) setGuestSessionError(null);
-      // Avoid awaiting another auth operation inside Supabase's auth callback.
-      setTimeout(() => { void writer.flush(); }, 0);
-    });
-    const backendUser = getBackendSession()?.userId;
-    if (backendUser) {
-      service.setHistoryUser(backendUser);
-      setHistoryEnabled(true);
-    }
+      if (userId) setGuestSessionError(null);
+    }, () => writer.flush());
     const appStateListener = AppState.addEventListener('change', (next) => {
       if (next === 'active') void writer.flush();
     });
     const offProgress = service.onProgress((progress) => {
+      if (progress.isPlaying && !progress.isBuffering) {
+        const track = queueRef.current[indexRef.current]?.track;
+        if (track) setRecentTrackIds(recent => recent[0] === selectionKey(track)
+          ? recent : rememberTrack(recent, track));
+      }
       if (wasPlaying.current && !progress.isPlaying && !progress.isBuffering) wantsPlay.current = false;
       wasPlaying.current = progress.isPlaying;
       setStatus(progress);
@@ -163,7 +201,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       pendingLoad.current = null;
       offProgress(); offError(); offEnd();
       offHistory();
-      authListener.subscription.unsubscribe();
+      offImported(); offImportStatus();
+      offAccount();
       appStateListener.remove();
       service.dispose();
     };
@@ -210,10 +249,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     pendingLoad.current = null;
     service.stop();
     setError(null);
+    await service.retryImports();
     await writer.flush();
   }, [service, writer]);
 
-  const retryHistory = useCallback(() => writer.flush(), [writer]);
+  const retryHistory = useCallback(async () => {
+    await service.retryImports();
+    await writer.flush();
+  }, [service, writer]);
 
   const startGuestSession = useCallback(async () => {
     setGuestSessionLoading(true);
@@ -221,7 +264,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     try {
       const session = await ensureGuestSession();
       if (!mounted.current) return;
-      service.setHistoryUser(session.user.id);
+      service.setHistoryUser(getBackendSession()?.userId ?? session.user.id);
       setHistoryEnabled(true);
       await writer.flush();
     } catch (reason) {
@@ -285,11 +328,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     elapsedSeconds: status.position,
     durationSeconds: status.duration,
     presetId, volume, error, play, pause, togglePlay, stop,
-    historyError, historyEnabled, historyRevision, retryHistory,
+    historyError: historyError || importError, historyEnabled, historyRevision, retryHistory,
+    catalogRevision, recentTrackIds,
     startGuestSession, guestSessionLoading, guestSessionError,
-    queueEndCount,
+    queueEndCount, analysisStatus,
     setPreset, setVolume, seekTo, playTrack, previousTrack, nextTrack, initializeLibrary,
-  }), [queue, currentIndex, status, presetId, volume, error, play, pause, togglePlay, stop, setPreset, setVolume, seekTo, playTrack, previousTrack, nextTrack, initializeLibrary, historyError, historyEnabled, historyRevision, retryHistory, startGuestSession, guestSessionLoading, guestSessionError, queueEndCount]);
+  }), [queue, currentIndex, status, presetId, volume, error, play, pause, togglePlay, stop, setPreset, setVolume, seekTo, playTrack, previousTrack, nextTrack, initializeLibrary, historyError, importError, catalogRevision, recentTrackIds, historyEnabled, historyRevision, retryHistory, startGuestSession, guestSessionLoading, guestSessionError, queueEndCount, analysisStatus]);
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }

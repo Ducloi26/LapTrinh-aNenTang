@@ -57,6 +57,7 @@ import {
   getDNARecommendationPreferences,
 } from "@/services/dna-service";
 import { getCurrentUserProfile } from "@/services/mood-service";
+import { clearBackendSession, getBackendProfile, onBackendSessionChange } from "@/services/backend-session";
 
 export default function MoodFlowMain() {
   const {
@@ -76,6 +77,8 @@ export default function MoodFlowMain() {
     queue,
     currentIndex,
     queueEndCount,
+    catalogRevision,
+    recentTrackIds,
   } = usePlayer();
   const [authed, setAuthed] = useState(true);
   const [userName, setUserName] = useState("Người nghe");
@@ -90,26 +93,34 @@ export default function MoodFlowMain() {
 
   // Kiểm tra session từ Backend JWT hoặc Supabase Cloud
   React.useEffect(() => {
-    if (typeof localStorage !== "undefined") {
-      const savedUser = localStorage.getItem("moodflow_user");
-      const savedToken = localStorage.getItem("moodflow_token");
-      if (savedToken && savedUser) {
-        try {
-          const u = JSON.parse(savedUser);
-          if (u?.displayName) setUserName(u.displayName);
-          if (u?.id) setUserId(u.id);
-          if (u?.role) setUserRole(u.role);
-          setAuthed(true);
-        } catch (e) {}
+    let active = true;
+    let authRevision = 0;
+    const restoreBackend = () => {
+      const profile = getBackendProfile();
+      if (!active || !profile) return false;
+      setUserName(profile.userName);
+      setUserId(profile.userId);
+      setUserRole(profile.userRole);
+      setAuthed(true);
+      return true;
+    };
+    restoreBackend();
+    const offBackend = onBackendSessionChange(() => {
+      if (!restoreBackend() && active) {
+        setUserId('guest');
+        setUserName('Người nghe');
+        setUserRole('user');
       }
-    }
+    });
 
+    const revision = authRevision;
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user && !(typeof localStorage !== 'undefined' && localStorage.getItem('moodflow_token'))) {
+      if (!active || revision !== authRevision) return;
+      if (session?.user && !restoreBackend()) {
         setAuthed(true);
         if (session.user.id) setUserId(session.user.id);
         getCurrentUserProfile().then((prof) => {
-          if (prof?.displayName) setUserName(prof.displayName);
+          if (active && !getBackendProfile() && prof?.displayName) setUserName(prof.displayName);
         });
       }
     });
@@ -117,16 +128,17 @@ export default function MoodFlowMain() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user && !(typeof localStorage !== 'undefined' && localStorage.getItem('moodflow_token'))) {
+      ++authRevision;
+      if (session?.user && !restoreBackend() && active) {
         setAuthed(true);
         if (session.user.id) setUserId(session.user.id);
         getCurrentUserProfile().then((prof) => {
-          if (prof?.displayName) setUserName(prof.displayName);
+          if (active && !getBackendProfile() && prof?.displayName) setUserName(prof.displayName);
         });
       }
     });
 
-    return () => subscription.unsubscribe();
+    return () => { active = false; offBackend(); subscription.unsubscribe(); };
   }, []);
 
   React.useEffect(() => {
@@ -201,6 +213,7 @@ export default function MoodFlowMain() {
         setTrackPool(catalog.pools);
         setLibraryTracks(catalog.tracks);
         initializeLibrary(catalog.tracks);
+        setCatalogError(null);
       })
       .catch((reason: unknown) => {
         if (active) {
@@ -218,7 +231,7 @@ export default function MoodFlowMain() {
     return () => {
       active = false;
     };
-  }, [initializeLibrary]);
+  }, [initializeLibrary, catalogRevision]);
 
   const currentMood = moodById(state.moodFrom);
 
@@ -269,6 +282,7 @@ export default function MoodFlowMain() {
               duration: activeState.duration,
               trackPool,
               preferences: dnaPreferences,
+              recentTrackIds,
             });
             setJourney(j);
             void saveGeneratedJourney(j, userId, userName).catch(
@@ -291,6 +305,7 @@ export default function MoodFlowMain() {
                     historyContext: {
                       journeyId: j.id ?? null,
                       moodId: index === 0 ? j.moodFromId : j.moodToId,
+                      activityId: j.activityId ?? null,
                       stage: stage.key,
                     },
                   })),
@@ -330,7 +345,7 @@ export default function MoodFlowMain() {
                   title: `${from.emoji} ${from.label} ➔ ${to.emoji} ${to.label}`,
                   moodFrom: from,
                   moodTo: to,
-                  activity: j.activityLabel || activeState.activity,
+                  activity: j.activityId ?? activeState.activity,
                   duration: j.totalMin,
                   stages: j.stages,
                   userId: currentUserId,
@@ -354,6 +369,7 @@ export default function MoodFlowMain() {
       userId,
       userName,
       dnaPreferences,
+      recentTrackIds,
     ],
   );
 
@@ -372,6 +388,7 @@ export default function MoodFlowMain() {
                 historyContext: {
                   journeyId: journey.id ?? null,
                   moodId: index === 0 ? journey.moodFromId : journey.moodToId,
+                  activityId: journey.activityId ?? null,
                   stage: journeyStage.key,
                 },
               })),
@@ -424,6 +441,7 @@ export default function MoodFlowMain() {
             historyContext: {
               journeyId: selected.id ?? null,
               moodId: index === 0 ? selected.moodFromId : selected.moodToId,
+              activityId: selected.activityId ?? null,
               stage: stage.key,
             },
           })),
@@ -462,10 +480,7 @@ export default function MoodFlowMain() {
   const performActualLogout = useCallback(() => {
     void stopPlayback()
       .then(async () => {
-        if (typeof localStorage !== "undefined") {
-          localStorage.removeItem("moodflow_token");
-          localStorage.removeItem("moodflow_user");
-        }
+        clearBackendSession();
         const { error } = await supabase.auth.signOut();
         if (error) console.error("Failed to sign out", error);
         setAuthed(false);
@@ -520,6 +535,7 @@ export default function MoodFlowMain() {
       case "mymusic":
         return (
           <MyMusicPage
+            tracks={libraryTracks}
             onPlayTrack={handlePlayTrack}
             onSelectJourney={(selectedJ) => {
               setJourney(selectedJ);
@@ -572,6 +588,10 @@ export default function MoodFlowMain() {
     dnaPreferences,
     dnaPreferencesReady,
     dnaPreferencesLoadError,
+    handleLogout,
+    handlePlayTrack,
+    triggerGenerateJourney,
+    libraryTracks,
   ]);
 
   // If user is not logged in, render AuthScreen
@@ -579,7 +599,9 @@ export default function MoodFlowMain() {
     return (
       <AuthScreen
         onAuthSuccess={(name) => {
-          setUserName(name || "Người nghe");
+          const profile = getBackendProfile();
+          setUserName(profile?.userName || name || "Người nghe");
+          if (profile) { setUserId(profile.userId); setUserRole(profile.userRole); }
           setAuthed(true);
         }}
       />

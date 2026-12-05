@@ -10,7 +10,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, GradientColors } from '@/constants/moodflow';
 import { validateLogin } from '@/utils/validation';
 import Field from '@/components/moodflow/Field';
-import { supabase } from '@/lib/supabase';
+import { saveBackendSession } from '@/services/backend-session';
 
 interface Props {
   moodColors: GradientColors;
@@ -50,10 +50,7 @@ export default function LoginForm({ moodColors, onSwitchToRegister, onLoginSucce
       }
 
       // 2. Lưu JWT Token và hồ sơ người dùng
-      if (data.token && typeof localStorage !== 'undefined') {
-        localStorage.setItem('moodflow_token', data.token);
-        localStorage.setItem('moodflow_user', JSON.stringify(data.user));
-      }
+      saveBackendSession(data.token, data.user);
 
       onLoginSuccess(data.user?.displayName || 'Người nghe');
     } catch (err: any) {
