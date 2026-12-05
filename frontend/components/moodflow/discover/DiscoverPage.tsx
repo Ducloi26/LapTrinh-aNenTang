@@ -11,6 +11,7 @@ import {
 import { ActivityId, ACTIVITIES, COLORS, MOODS, MoodId } from '@/constants/moodflow';
 import SectionTitle from '@/components/moodflow/shared/SectionTitle';
 import DiscoverCard from '@/components/moodflow/discover/DiscoverCard';
+import AudiusSearch from './AudiusSearch';
 import Icon from '@/components/moodflow/shared/Icon';
 import {
   calculateMatchScore,
@@ -105,6 +106,7 @@ export default function DiscoverPage({
         subtitle="Tìm hành trình âm nhạc công khai phù hợp với tâm trạng và hoạt động của bạn."
       />
 
+      <AudiusSearch />
       <View style={styles.searchBox}>
         <Icon name="search" size={18} color={COLORS.muted} />
         <TextInput

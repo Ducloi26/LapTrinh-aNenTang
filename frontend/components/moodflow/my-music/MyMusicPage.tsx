@@ -6,6 +6,7 @@ import SectionTitle from '@/components/moodflow/shared/SectionTitle';
 import GhostButton from '@/components/moodflow/shared/GhostButton';
 import MusicCard from '@/components/moodflow/journey/MusicCard';
 import Icon from '@/components/moodflow/shared/Icon';
+import { usePlayer } from '@/contexts/PlayerContext';
 import JourneyPrivacyControl from '@/components/moodflow/journey/JourneyPrivacyControl';
 import { SavedJourney, deleteJourney, getSavedJourneys, restoreJourney } from '@/services/journey-service';
 import {
@@ -35,6 +36,7 @@ export default function MyMusicPage({
   onSelectJourney,
   onGoToHome,
 }: MyMusicPageProps) {
+  const { historyRevision, historyError, retryHistory } = usePlayer();
   const [tab, setTab] = useState('journeys');
   const [journeys, setJourneys] = useState<SavedJourney[]>([]);
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
@@ -95,7 +97,7 @@ export default function MyMusicPage({
     });
     void fetchHistory(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [historyRevision]);
 
   // Xóa hành trình khỏi CSDL
   const handleDeleteJourney = async (id: string) => {
@@ -377,6 +379,9 @@ export default function MyMusicPage({
         <View style={styles.sectionWrap}>
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionHeading}>Lịch sử nghe ({history.length}/50)</Text>
+            {historyError && <Pressable accessibilityRole="button" onPress={() => void retryHistory()}>
+              <Text style={styles.clearHistoryText}>Thử lưu lại lượt nghe</Text>
+            </Pressable>}
             <Pressable
               accessibilityRole="button"
               disabled={clearingHistory || history.length === 0}

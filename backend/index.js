@@ -52,7 +52,7 @@ app.use('/api', (req, res, next) => {
   if (!['/health', '/moods', '/activities', '/tracks'].includes(req.path)) res.set('Cache-Control', 'private, no-store');
   next();
 });
-app.use(['/api/profiles', '/api/tracks/like', '/api/tracks/liked', '/api/feedback', '/api/library'], async (req, res, next) => {
+app.use(['/api/profiles', '/api/tracks/like', '/api/tracks/liked', '/api/feedback', '/api/library', '/api/music-dna', '/api/listening-history'], async (req, res, next) => {
   try {
     req.actor = await serverAuth.authenticate(/^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1]);
     next();
@@ -427,6 +427,211 @@ app.get('/api/activities', async (req, res) => {
  * Lấy danh sách bài hát và đặc trưng âm nhạc
  */
 app.get('/api/tracks', journeyHandlers.tracks);
+
+const audiusApiUrl = config.AUDIUS_API_URL || config.URL_audius || 'https://api.audius.co/v1';
+require('./audius-search-route')(app, { apiKey: config.AUDIUS_API_KEY, apiUrl: audiusApiUrl, siteUrl: config.AUDIUS_SITE_URL });
+require('./audius-import-route')(app, { admin: serverDatabase, requireActor: async (req) => {
+  const actor = await serverAuth.authenticate(/^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1]);
+  return actor.user;
+}, apiKey: config.AUDIUS_API_KEY, apiUrl: audiusApiUrl });
+require('./listening-history-route')(app, { admin: serverDatabase, requireActor: (req) => req.actor.user });
+
+/**
+ * [GET] /api/music-dna/:userId/listening-history
+ * Lấy lịch sử nghe của người dùng đã xác thực để tính Music DNA
+ */
+app.get('/api/music-dna/:userId/listening-history', async (req, res) => {
+  if (!serverDatabase) {
+    return res.status(503).json({ success: false, error: 'Backend chưa có SUPABASE_SERVICE_ROLE_KEY để đọc lịch sử của tài khoản đăng nhập backend. Không thể kết luận tài khoản chưa có lịch sử.' });
+  }
+
+  const decoded = req.actor.user;
+  if (decoded.id !== req.params.userId) {
+    return res.status(403).json({ success: false, error: 'Không có quyền xem lịch sử nghe này.' });
+  }
+
+  try {
+    const since = new Date();
+    since.setDate(since.getDate() - 30);
+
+    const records = [];
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await serverDatabase
+        .from('listening_history')
+        // Read existing track fields without requiring optional mood metadata.
+        .select('listened_sec, completed, played_at, tracks!inner(*, track_features(*), artists(name)), journeys(activity)')
+        .eq('user_id', decoded.id)
+        .gte('played_at', since.toISOString())
+        .gt('listened_sec', 0)
+        .order('played_at', { ascending: false })
+        .range(offset, offset + pageSize - 1);
+
+      if (error) {
+        return res.status(400).json({ success: false, error: error.message });
+      }
+
+      records.push(...(data || []));
+      if (!data || data.length < pageSize) break;
+    }
+
+    return res.json({ success: true, count: records.length, data: records });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * [PUT] /api/music-dna/:userId/listener-type
+ * Cập nhật nhãn định danh đã tính từ lịch sử nghe của người dùng.
+ */
+app.put('/api/music-dna/:userId/listener-type', async (req, res) => {
+  if (!serverDatabase) {
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa cấu hình Supabase admin trên backend. Kiểm tra URL dự án và SUPABASE_SERVICE_ROLE_KEY để lưu hồ sơ người nghe.',
+    });
+  }
+
+  const decoded = req.actor.user;
+  if (decoded.id !== req.params.userId) {
+    return res.status(403).json({ success: false, error: 'Không có quyền sửa hồ sơ này.' });
+  }
+
+  const allowedTypes = new Set([
+    'deep_thinker',
+    'flow_seeker',
+    'energy_chaser',
+    'night_dreamer',
+    'soul_healer',
+    'creative_explorer',
+  ]);
+  const { listenerType } = req.body;
+  if (listenerType !== null && !allowedTypes.has(listenerType)) {
+    return res.status(400).json({ success: false, error: 'Loại hồ sơ âm nhạc không hợp lệ.' });
+  }
+
+  try {
+    const { data, error } = await serverDatabase
+      .from('app_users')
+      .update({
+        listener_type: listenerType,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', decoded.id)
+      .select('listener_type')
+      .maybeSingle();
+
+    if (error) {
+      return res.status(400).json({ success: false, error: error.message });
+    }
+    if (!data) {
+      return res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ người dùng.' });
+    }
+
+    return res.json({ success: true, data: { listenerType: data.listener_type } });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/music-dna/:userId/preferences', async (req, res) => {
+  if (!serverDatabase) {
+    return res.status(503).json({
+      success: false,
+      error: 'Cần cấu hình SUPABASE_SERVICE_ROLE_KEY và chạy migration Music DNA preferences.',
+    });
+  }
+
+  const decoded = req.actor.user;
+  if (decoded.id !== req.params.userId) {
+    return res.status(403).json({ success: false, error: 'Không có quyền xem tùy chỉnh này.' });
+  }
+
+  try {
+    const { data, error } = await serverDatabase
+      .from('user_dna_preferences')
+      .select('energy_offset, tempo_offset, vocal_preference')
+      .eq('user_id', decoded.id)
+      .maybeSingle();
+
+    if (error) {
+      return res.status(400).json({ success: false, error: error.message });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        energyOffset: data?.energy_offset ?? 0,
+        tempoOffset: data?.tempo_offset ?? 0,
+        vocalPreference: data?.vocal_preference ?? 50,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put('/api/music-dna/:userId/preferences', async (req, res) => {
+  if (!serverDatabase) {
+    return res.status(503).json({
+      success: false,
+      error: 'Cần cấu hình SUPABASE_SERVICE_ROLE_KEY và chạy migration Music DNA preferences.',
+    });
+  }
+
+  const decoded = req.actor.user;
+  if (decoded.id !== req.params.userId) {
+    return res.status(403).json({ success: false, error: 'Không có quyền sửa tùy chỉnh này.' });
+  }
+
+  const { energyOffset, tempoOffset, vocalPreference } = req.body;
+  const isIntegerInRange = (value, min, max) =>
+    Number.isInteger(value) && value >= min && value <= max;
+  if (
+    !isIntegerInRange(energyOffset, -20, 20) ||
+    !isIntegerInRange(tempoOffset, -20, 20) ||
+    !isIntegerInRange(vocalPreference, 0, 100)
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'Giá trị Music DNA nằm ngoài phạm vi cho phép.',
+    });
+  }
+
+  try {
+    const { data, error } = await serverDatabase
+      .from('user_dna_preferences')
+      .upsert(
+        {
+          user_id: decoded.id,
+          energy_offset: energyOffset,
+          tempo_offset: tempoOffset,
+          vocal_preference: vocalPreference,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      )
+      .select('energy_offset, tempo_offset, vocal_preference')
+      .single();
+
+    if (error) {
+      return res.status(400).json({ success: false, error: error.message });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        energyOffset: data.energy_offset,
+        tempoOffset: data.tempo_offset,
+        vocalPreference: data.vocal_preference,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 const { createCommunityHandlers } = require('./community-api');
 const communityHandlers = createCommunityHandlers({ serverAuth, database: serverDatabase,
   journeys: journeyHandlers, readPosts: getLocalCommunityPosts, writePosts: saveLocalCommunityPosts });

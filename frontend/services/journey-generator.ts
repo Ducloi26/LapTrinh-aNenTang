@@ -8,6 +8,7 @@ import {
   DurationMinutes,
   StageKey,
 } from '@/constants/moodflow';
+import type { DNARecommendationPreferences } from '@/services/dna-service';
 
 export interface Stage {
   key: StageKey;
@@ -23,6 +24,8 @@ export interface Stage {
 export interface Journey {
   id?: string;
   title?: string;
+  moodFromId?: string;
+  moodToId?: string;
   stages: Stage[];
   totalMin: number;
   moodFrom: Mood;
@@ -84,13 +87,20 @@ export function generateJourney(params: {
   activity: ActivityId;
   duration: DurationMinutes;
   tracks?: Track[];
+  trackPool?: Record<string, Track[]>;
+  preferences?: DNARecommendationPreferences;
 }): Journey {
-  const { moodFrom, moodTo, activity, duration } = params;
+  const { moodFrom, moodTo, activity, duration, trackPool = TRACK_POOL, preferences } = params;
   const totalSeconds = duration * 60;
   const activityConfig = ACTIVITIES.find((item) => item.id === activity)!;
   const catalog = params.tracks?.filter((track) => track.id);
   const matching = catalog?.filter((track) => track.bpm !== undefined
     && track.bpm >= activityConfig.bpmRange[0] && track.bpm <= activityConfig.bpmRange[1]);
+  const hasCustomizedPreferences =
+    preferences !== undefined &&
+    (preferences.energyOffset !== 0 ||
+      preferences.tempoOffset !== 0 ||
+      preferences.vocalPreference !== 50);
   let t = 0;
 
   const stages: Stage[] = JOURNEY_4_STAGES.map((tpl, i) => {
@@ -100,16 +110,36 @@ export function generateJourney(params: {
     const stageMin = stageSeconds / 60;
     const start = t;
     t += stageSeconds;
-    const targetEnergy = moodFrom.targetEnergy + (moodTo.targetEnergy - moodFrom.targetEnergy) * i / 3;
+    const baseEnergy = moodFrom.targetEnergy + (moodTo.targetEnergy - moodFrom.targetEnergy) * i / 3;
     const pool = catalog?.length
-      ? [...(matching?.length ? matching : catalog)].sort((a, b) => Math.abs(a.energy - targetEnergy) - Math.abs(b.energy - targetEnergy))
-      : TRACK_POOL[tpl.pool] || TRACK_POOL.acknowledge;
+      ? [...(matching?.length ? matching : catalog)].sort((a, b) => Math.abs(a.energy - baseEnergy) - Math.abs(b.energy - baseEnergy))
+      : trackPool[tpl.pool]?.length ? trackPool[tpl.pool] : Object.values(trackPool).flat();
     
     // Mỗi giai đoạn chọn từ 1 đến 2 bài hát phù hợp thời lượng
-    const trackCount = Math.max(1, Math.min(pool.length, Math.round(stageMin / 10)));
+    const trackCount = Math.min(pool.length, Math.max(1, Math.round(stageMin / 10)));
+
+    const stageProgress = i / Math.max(JOURNEY_4_STAGES.length - 1, 1);
+    const targetEnergy = Math.min(100, Math.max(0,
+      moodFrom.targetEnergy +
+      (moodTo.targetEnergy - moodFrom.targetEnergy) * stageProgress +
+      (preferences?.energyOffset ?? 0)
+    ));
+    const targetTempo = Math.min(
+      160,
+      Math.max(40, 60 + targetEnergy * 0.7 + (preferences?.tempoOffset ?? 0))
+    );
+    const rankedPool = hasCustomizedPreferences && preferences
+      ? pool
+          .map((track) => ({
+            track,
+            score: preferenceScore(track, targetEnergy, targetTempo, preferences),
+          }))
+          .sort((first, second) => second.score - first.score)
+          .map(({ track }) => track)
+      : pool;
 
     const tracks: Track[] = Array.from({ length: trackCount }, (_, idx) => {
-      const base = pool[idx % pool.length];
+      const base = rankedPool[idx % rankedPool.length];
       return {
         ...base,
         mood: i === 0 ? moodFrom.label : moodTo.label,
@@ -134,6 +164,8 @@ export function generateJourney(params: {
   const act = ACTIVITIES.find((a) => a.id === activity);
 
   return {
+    moodFromId: moodFrom.id,
+    moodToId: moodTo.id,
     stages,
     totalMin: t / 60,
     moodFrom,
@@ -141,4 +173,24 @@ export function generateJourney(params: {
     activityLabel: act ? act.label : 'Tự do',
     activityId: activity,
   };
+}
+
+function preferenceScore(
+  track: Track,
+  targetEnergy: number,
+  targetTempo: number,
+  preferences: DNARecommendationPreferences
+): number {
+  const energyMatch = 1 - Math.min(1, Math.abs(track.energy - targetEnergy) / 100);
+  const tempoMatch =
+    track.bpm === undefined
+      ? 0.5
+      : 1 - Math.min(1, Math.abs(track.bpm - targetTempo) / 120);
+  const vocalMatch =
+    track.vocal === undefined
+      ? 0.5
+      : 1 -
+        Math.abs((track.vocal ? 100 : 0) - preferences.vocalPreference) / 100;
+
+  return energyMatch * 0.3 + tempoMatch * 0.25 + vocalMatch * 0.45;
 }

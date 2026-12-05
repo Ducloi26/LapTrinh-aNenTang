@@ -1,55 +1,88 @@
-import React, { useState, useMemo } from 'react';
+import { COLORS, moodById, Track, TRACK_POOL, JourneySelection } from "@/constants/moodflow";
+import { PlayerQueueEntry, usePlayer } from "@/contexts/PlayerContext";
+import { supabase } from "@/lib/supabase";
+import { AIParsedResult } from "@/services/ai-prompt-parser";
+import { presetForMoodActivity } from "@/services/audio-presets";
+import { generateJourney, Journey, Stage } from "@/services/journey-generator";
+import { normalizeSavedJourney } from "@/services/journey-library";
+import { loadMusicCatalog } from "@/services/track-catalog";
+import { trackKey } from "@/services/track-source";
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
-  View,
-  Text,
   Pressable,
   ScrollView,
   StyleSheet,
+  Text,
   useWindowDimensions,
   ActivityIndicator,
-} from 'react-native';
-import {
-  COLORS,
-  TRACK_POOL,
-  moodById,
-  Track,
-  JourneySelection,
-} from '@/constants/moodflow';
-import { generateJourney, Journey, Stage } from '@/services/journey-generator';
-import { AIParsedResult } from '@/services/ai-prompt-parser';
-import { audioSynth } from '@/services/audio-service';
+  View,
+} from "react-native";
 
 // Shared Layout Components
-import Icon from '@/components/moodflow/shared/Icon';
-import Sidebar from '@/components/moodflow/shared/Sidebar';
-import MobileNav from '@/components/moodflow/shared/MobileNav';
-import AmbientGlow from '@/components/moodflow/shared/AmbientGlow';
+import BottomPlayer from "@/components/moodflow/player/BottomPlayer";
+import AmbientGlow from "@/components/moodflow/shared/AmbientGlow";
+import Icon from "@/components/moodflow/shared/Icon";
+import MobileNav from "@/components/moodflow/shared/MobileNav";
+import Sidebar from "@/components/moodflow/shared/Sidebar";
 
 // Feature Pages
-import HomePage from '@/components/moodflow/home/HomePage';
-import JourneyPage from '@/components/moodflow/journey/JourneyPage';
-import MusicDNAPage from '@/components/moodflow/music-dna/MusicDNAPage';
-import DiscoverPage from '@/components/moodflow/discover/DiscoverPage';
-import MyMusicPage from '@/components/moodflow/my-music/MyMusicPage';
-import CommunityPage from '@/components/moodflow/community/CommunityPage';
-import StatisticsPage from '@/components/moodflow/statistics/StatisticsPage';
-import SettingsPage from '@/components/moodflow/settings/SettingsPage';
+import CommunityPage from "@/components/moodflow/community/CommunityPage";
+import DiscoverPage from "@/components/moodflow/discover/DiscoverPage";
+import HomePage from "@/components/moodflow/home/HomePage";
+import JourneyPage from "@/components/moodflow/journey/JourneyPage";
+import MusicDNAPage from "@/components/moodflow/music-dna/MusicDNAPage";
+import MyMusicPage from "@/components/moodflow/my-music/MyMusicPage";
+import SettingsPage from "@/components/moodflow/settings/SettingsPage";
+import StatisticsPage from "@/components/moodflow/statistics/StatisticsPage";
 
-// Modals & Player
-import BottomPlayer from '@/components/moodflow/player/BottomPlayer';
-import NowPlayingModal from '@/components/moodflow/player/NowPlayingModal';
-import AIAssistantModal from '@/components/moodflow/ai-assistant/AIAssistantModal';
-import GeneratingModal from '@/components/moodflow/ai-assistant/GeneratingModal';
-import SessionFeedbackModal from '@/components/moodflow/statistics/SessionFeedbackModal';
+
+import AIAssistantModal from "@/components/moodflow/ai-assistant/AIAssistantModal";
+import GeneratingModal from "@/components/moodflow/ai-assistant/GeneratingModal";
+import NowPlayingModal from "@/components/moodflow/player/NowPlayingModal";
+import SessionFeedbackModal from "@/components/moodflow/statistics/SessionFeedbackModal";
 
 // Auth Screen
 import AuthScreen from '@/app/auth';
-import { supabase } from '@/lib/supabase';
+import type { DNARecommendationPreferences } from "@/services/dna-service";
+import {
+  DEFAULT_DNA_PREFERENCES,
+  getDNARecommendationPreferences,
+} from "@/services/dna-service";
 import { ApiError, CurrentUser, cacheUser, clearSession } from '@/services/api-client';
 import { DEFAULT_JOURNEY_DEFAULTS, getCurrentUser, getSettings } from '@/services/settings-service';
 import { getJourneyTracks, saveJourney } from '@/services/journey-service';
 
 export default function MoodFlowMain() {
+  const {
+    playTrack: selectTrack,
+    togglePlay,
+    stop: stopPlayback,
+    setPreset,
+    playing,
+    nowPlaying,
+    stageInfo,
+    elapsedSeconds,
+    durationSeconds,
+    seekTo,
+    initializeLibrary,
+    nextTrack,
+    previousTrack,
+    queue,
+    currentIndex,
+    queueEndCount,
+  } = usePlayer();
+  const [dnaPreferences, setDnaPreferences] =
+    useState<DNARecommendationPreferences>(DEFAULT_DNA_PREFERENCES);
+  const [dnaPreferencesReady, setDnaPreferencesReady] = useState(false);
+  const [dnaPreferencesLoadError, setDnaPreferencesLoadError] = useState<
+    string | null
+  >(null);
+
   const [authed, setAuthed] = useState(false);
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [sessionChecking, setSessionChecking] = useState(true);
@@ -94,8 +127,37 @@ export default function MoodFlowMain() {
     };
   }, [refreshSession]);
 
+  React.useEffect(() => {
+    let active = true;
+    setDnaPreferencesReady(false);
+    setDnaPreferencesLoadError(null);
+    setDnaPreferences(DEFAULT_DNA_PREFERENCES);
+
+    getDNARecommendationPreferences(userId)
+      .then((preferences) => {
+        if (active) setDnaPreferences(preferences);
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setDnaPreferencesLoadError(
+            cause instanceof Error
+              ? cause.message
+              : "Không thể tải tùy chỉnh Music DNA.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setDnaPreferencesReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+
   // App Navigation & Responsive
-  const [page, setPage] = useState('home');
+  const [page, setPage] = useState("home");
   const [collapsed, setCollapsed] = useState(false);
   const { width } = useWindowDimensions();
   const isDesktop = width >= 900;
@@ -156,40 +218,86 @@ export default function MoodFlowMain() {
 
   const [journey, setJourney] = useState<Journey | null>(() =>
     generateJourney({
-      moodFrom: moodById('deep_focus'),
-      moodTo: moodById('calm_unwind'),
-      activity: 'deep_work',
+      moodFrom: moodById("deep_focus"),
+      moodTo: moodById("calm_unwind"),
+      activity: "deep_work",
       duration: 30,
-    })
+    }),
   );
 
-  // Music Playback state
-  const [nowPlaying, setNowPlaying] = useState<Track | null>(
-    () => TRACK_POOL.acknowledge?.[0] || null
-  );
-  const [stageInfo, setStageInfo] = useState({
-    index: 0,
-    total: 4,
-    title: 'Khởi đầu & Thấu cảm',
-  });
-  const [playing, setPlaying] = useState(false);
+  const [trackPool, setTrackPool] = useState<Record<string, Track[]>>(TRACK_POOL);
+  const [libraryTracks, setLibraryTracks] = useState<Track[]>([]);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(true);
 
-  // Cảnh báo người dùng trước khi đóng tab/tắt app khi đang nghe
-  React.useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const handleBeforeUnload = (e: any) => {
-        if (playing) {
-          e.preventDefault();
-          e.returnValue = 'Bạn có muốn đánh giá phiên trị liệu âm nhạc trước khi rời đi?';
-          return e.returnValue;
+  useEffect(() => {
+    let active = true;
+    loadMusicCatalog()
+      .then((catalog) => {
+        if (!active) return;
+        setTrackPool(catalog.pools);
+        setLibraryTracks(catalog.tracks);
+        initializeLibrary(catalog.tracks);
+      })
+      .catch((reason: unknown) => {
+        if (active) {
+          setCatalogError(
+            reason instanceof Error
+              ? reason.message
+              : "Không tải được thư viện nhạc.",
+          );
         }
-      };
-      window.addEventListener('beforeunload', handleBeforeUnload);
-      return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-    }
-  }, [playing]);
+      })
+      .finally(() => {
+        if (active) setCatalogLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [initializeLibrary]);
 
   const currentMood = moodById(state.moodFrom);
+
+  const previousQueueEnd = useRef(queueEndCount);
+  useEffect(() => {
+    if (
+      queueEndCount !== previousQueueEnd.current &&
+      queue[currentIndex]?.historyContext?.stage
+    )
+      setFeedbackModalOpen(true);
+    previousQueueEnd.current = queueEndCount;
+  }, [queueEndCount, queue, currentIndex]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !playing) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [playing]);
+
+  useEffect(() => {
+    const nextPreset = presetForMoodActivity(state.moodTo, state.activity);
+    void setPreset(nextPreset);
+  }, [state.moodTo, state.activity, setPreset]);
+
+  const playJourney = (selected: Journey) => {
+    const entries: PlayerQueueEntry[] = selected.stages.flatMap((stage, index) =>
+      stage.tracks.map((track) => ({
+        track,
+        stageInfo: { index, total: selected.stages.length, title: stage.title },
+        historyContext: {
+          journeyId: selected.id ?? null,
+          moodId: index === 0 ? selected.moodFrom.id : selected.moodTo.id,
+          stage: stage.key,
+        },
+      })),
+    );
+    if (entries[0]) selectTrack(entries[0].track, entries[0].stageInfo, entries, 0);
+  };
 
   // Trigger Journey Generation with 5-step animation
   const triggerGenerateJourney = (customState?: typeof state) => {
@@ -219,110 +327,103 @@ export default function MoodFlowMain() {
         const j = generateJourney({
           moodFrom: moodById(activeState.moodFrom),
           moodTo: moodById(activeState.moodTo),
-          activity: activeState.activity, duration: activeState.duration, tracks,
+          activity: activeState.activity, duration: activeState.duration, tracks, trackPool,
+          preferences: dnaPreferences,
         });
         j.saveStatus = catalogError ? 'error' : 'saving';
         j.saveError = catalogError ? `Chưa lưu DB: ${catalogError}` : undefined;
         setJourney(j);
         setIsGenerating(false);
         setPage('journey');
-        const first = j.stages[0]?.tracks[0];
-        if (first) {
-          setNowPlaying(first);
-          setStageInfo({ index: 0, total: j.stages.length, title: j.stages[0].title });
-          setPlaying(true);
-          audioSynth.play();
-        }
-        if (catalogError) return;
-        try {
-          const saved = await saveJourney(j, controller.signal);
-          if (version === generationVersion.current) {
-            setJourney((current) => current === j ? saved : current);
-          }
-        } catch (error) {
-          if (version === generationVersion.current) {
-            setJourney((current) => current === j
-              ? { ...j, saveStatus: 'error', saveError: error instanceof Error ? error.message : 'Chưa lưu được hành trình.' }
-              : current);
+        let activeJourney = j;
+        if (!catalogError) {
+          try {
+            const saved = await saveJourney(j, controller.signal);
+            if (version === generationVersion.current) {
+              activeJourney = { ...saved, stages: j.stages };
+              setJourney((current) => current === j ? activeJourney : current);
+            }
+          } catch (error) {
+            if (version === generationVersion.current) {
+              setJourney((current) => current === j
+                ? { ...j, saveStatus: 'error', saveError: error instanceof Error ? error.message : 'Chưa lưu được hành trình.' }
+                : current);
+            }
           }
         }
+        if (version === generationVersion.current) playJourney(activeJourney);
       }, 500);
     }, 600);
   };
 
-  const handlePlayTrack = (track: Track, stage?: Stage, stageIndex?: number) => {
-    setNowPlaying(track);
-    if (stage && stageIndex !== undefined && journey) {
-      setStageInfo({
-        index: stageIndex,
-        total: journey.stages.length,
-        title: stage.title,
-      });
-    }
-    setPlaying(true);
-    audioSynth.play();
+
+  const handlePlayTrack = useCallback(
+    (track: Track, stage?: Stage, stageIndex?: number) => {
+      const queue: PlayerQueueEntry[] =
+        stage && stageIndex !== undefined && journey
+          ? journey.stages.flatMap((journeyStage, index) =>
+              journeyStage.tracks.map((journeyTrack) => ({
+                track: journeyTrack,
+                stageInfo: {
+                  index,
+                  total: journey.stages.length,
+                  title: journeyStage.title,
+                },
+                historyContext: {
+                  journeyId: journey.id ?? null,
+                  moodId: index === 0 ? journey.moodFrom.id : journey.moodTo.id,
+                  stage: journeyStage.key,
+                },
+              })),
+            )
+          : libraryTracks.map((libraryTrack) => ({
+              track: libraryTrack,
+              stageInfo: { index: 0, total: 1, title: "Thư viện" },
+            }));
+      let trackIndex = queue.findIndex(
+        (entry) =>
+          trackKey(entry.track) === trackKey(track) &&
+          (stageIndex === undefined || entry.stageInfo?.index === stageIndex),
+      );
+      if (trackIndex < 0) {
+        queue.unshift({ track, stageInfo: null });
+        trackIndex = 0;
+      }
+      const selectedStage =
+        stage && stageIndex !== undefined && journey
+          ? {
+              index: stageIndex,
+              total: journey.stages.length,
+              title: stage.title,
+            }
+          : queue[trackIndex]?.stageInfo;
+      selectTrack(track, selectedStage, queue, trackIndex);
+    },
+    [journey, selectTrack, libraryTracks],
+  );
+
+  const handleSelectJourney = (raw: Journey) => {
+    const selected = normalizeSavedJourney(raw, libraryTracks);
+    setJourney(selected);
+    setState((current) => ({
+      ...current, moodFrom: selected.moodFrom.id, moodTo: selected.moodTo.id,
+    }));
+    setPage('journey');
+    playJourney(selected);
+  };
+
+  const handleNextTrack = () => {
+    if (
+      queue[currentIndex]?.historyContext?.stage &&
+      currentIndex === queue.length - 1
+    ) {
+      void stopPlayback();
+      setFeedbackModalOpen(true);
+    } else nextTrack();
   };
 
   const handleTogglePlay = () => {
-    if (playing) {
-      audioSynth.pause();
-      setPlaying(false);
-    } else {
-      audioSynth.play();
-      setPlaying(true);
-    }
-  };
-
-  // Danh sách phẳng tất cả bài hát và giai đoạn trong Hành trình hiện tại
-  const allJourneyTracks = useMemo(() => {
-    if (!journey || !journey.stages) return [];
-    const list: { track: Track; stage: Stage; stageIndex: number }[] = [];
-    journey.stages.forEach((stg, sIdx) => {
-      stg.tracks?.forEach((trk) => {
-        list.push({ track: trk, stage: stg, stageIndex: sIdx });
-      });
-    });
-    return list;
-  }, [journey]);
-
-  // Chuyển sang bài tiếp theo (tự động chuyển giai đoạn 1 -> 2 -> 3 -> 4)
-  const handleNextTrack = () => {
-    if (allJourneyTracks.length === 0) return;
-    const currentIndex = allJourneyTracks.findIndex(
-      (item) => item.track.id === nowPlaying?.id || item.track.title === nowPlaying?.title
-    );
-
-    // KHI NGƯỜI DÙNG NGHE XONG BÀI CUỐI CÙNG CỦA HÀNH TRÌNH 4 GIAI ĐOẠN:
-    const isLastTrack = currentIndex === allJourneyTracks.length - 1;
-    if (isLastTrack) {
-      audioSynth.pause();
-      setPlaying(false);
-      setFeedbackModalOpen(true); // TỰ ĐỘNG HIỆN POP-UP ĐÁNH GIÁ CẢM XÚC!
-      return;
-    }
-
-    const nextIndex =
-      currentIndex >= 0 && currentIndex < allJourneyTracks.length - 1
-        ? currentIndex + 1
-        : 0;
-    const nextItem = allJourneyTracks[nextIndex];
-    if (nextItem) {
-      handlePlayTrack(nextItem.track, nextItem.stage, nextItem.stageIndex);
-    }
-  };
-
-  // Quay lại bài trước đó
-  const handlePrevTrack = () => {
-    if (allJourneyTracks.length === 0) return;
-    const currentIndex = allJourneyTracks.findIndex(
-      (item) => item.track.id === nowPlaying?.id || item.track.title === nowPlaying?.title
-    );
-    const prevIndex =
-      currentIndex > 0 ? currentIndex - 1 : allJourneyTracks.length - 1;
-    const prevItem = allJourneyTracks[prevIndex];
-    if (prevItem) {
-      handlePlayTrack(prevItem.track, prevItem.stage, prevItem.stageIndex);
-    }
+    togglePlay();
   };
 
   const applyFromAI = (parsed: AIParsedResult) => {
@@ -339,7 +440,7 @@ export default function MoodFlowMain() {
   // Switch page content
   const renderPage = () => {
     switch (page) {
-      case 'home':
+      case "home":
         return (
           <HomePage
             state={state}
@@ -354,7 +455,7 @@ export default function MoodFlowMain() {
             onRetryDefaults={() => setDefaultsRetry((value) => value + 1)}
           />
         );
-      case 'journey':
+      case "journey":
         return (
           <JourneyPage
             journey={journey}
@@ -366,51 +467,42 @@ export default function MoodFlowMain() {
             }}
           />
         );
-      case 'dna':
-        return <MusicDNAPage />;
+      case "dna":
+        return (
+          <MusicDNAPage
+            userId={userId}
+            preferences={dnaPreferences}
+            preferencesReady={dnaPreferencesReady}
+            preferencesLoadError={dnaPreferencesLoadError}
+            onPreferencesChange={setDnaPreferences}
+          />
+        );
       case 'discover':
         return (
           <DiscoverPage
             preferredMoodId={state.moodFrom}
             preferredActivityId={state.activity}
-            onSelectJourney={(selectedJourney) => {
-              setJourney(selectedJourney);
-              setPage('journey');
-            }}
+            onSelectJourney={handleSelectJourney}
           />
         );
       case 'mymusic':
         return (
           <MyMusicPage
             onPlayTrack={handlePlayTrack}
-            onSelectJourney={(selectedJ) => {
-              setJourney(selectedJ);
-              setPage('journey');
-              const first = selectedJ.stages?.[0]?.tracks?.[0];
-              if (first) {
-                handlePlayTrack(first, selectedJ.stages[0], 0);
-              }
-            }}
-            onGoToHome={() => setPage('home')}
+            onSelectJourney={handleSelectJourney}
+            onGoToHome={() => setPage("home")}
           />
         );
-      case 'community':
+      case "community":
         return (
           <CommunityPage
-            onSelectJourney={(selectedJ) => {
-              setJourney(selectedJ);
-              setPage('journey');
-              const first = selectedJ.stages?.[0]?.tracks?.[0];
-              if (first) {
-                handlePlayTrack(first, selectedJ.stages[0], 0);
-              }
-            }}
+            onSelectJourney={handleSelectJourney}
             userId={userId}
             userName={userName}
             userRole={userRole}
           />
         );
-      case 'stats':
+      case "stats":
         return (
           <StatisticsPage
             userId={userId}
@@ -454,9 +546,8 @@ export default function MoodFlowMain() {
     defaultsRequest.current?.abort();
     cancelGeneration();
     setIsGenerating(false);
-    audioSynth.pause();
-    setPlaying(false);
     try {
+      await stopPlayback();
       await clearSession();
       const { error } = await supabase.auth.signOut({ scope: 'local' });
       if (error) throw error;
@@ -469,7 +560,7 @@ export default function MoodFlowMain() {
       selectionEdited.current = false;
       setState({ ...DEFAULT_JOURNEY_DEFAULTS });
       setJourney(null);
-      setNowPlaying(null);
+      initializeLibrary(libraryTracks, true);
       setPage('home');
       setAiOpen(false);
       setNowPlayingModal(false);
@@ -535,18 +626,64 @@ export default function MoodFlowMain() {
           style={styles.mainScroll}
           contentContainerStyle={[
             styles.mainScrollContent,
-            { paddingBottom: isDesktop ? 120 : 160 },
+            { paddingBottom: isDesktop ? 160 : 220 },
           ]}
           showsVerticalScrollIndicator={false}
         >
           {/* Top Quick Logout Button */}
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 14 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "flex-end",
+              marginBottom: 14,
+            }}
+          >
             <Pressable onPress={handleLogout} style={styles.topLogoutBtn}>
               <Icon name="logout" size={14} color={COLORS.danger} />
               <Text style={styles.topLogoutText}>Đăng xuất</Text>
             </Pressable>
           </View>
 
+          {catalogLoading && (
+            <Text style={{ color: COLORS.muted, marginBottom: 12 }}>
+              Đang tải thư viện nhạc…
+            </Text>
+          )}
+          {!catalogLoading && (
+            <View style={{ marginBottom: 12, gap: 8 }}>
+              {catalogError && (
+                <Text
+                  accessibilityRole="alert"
+                  style={{ color: COLORS.danger }}
+                >
+                  {catalogError}
+                </Text>
+              )}
+              <Pressable
+                onPress={() => {
+                  setCatalogLoading(true);
+                  setCatalogError(null);
+                  void loadMusicCatalog()
+                    .then((catalog) => {
+                      setTrackPool(catalog.pools);
+                      setLibraryTracks(catalog.tracks);
+                      initializeLibrary(catalog.tracks);
+                      setJourney(null);
+                    })
+                    .catch((reason: unknown) =>
+                      setCatalogError(
+                        reason instanceof Error
+                          ? reason.message
+                          : "Không tải được thư viện nhạc.",
+                      ),
+                    )
+                    .finally(() => setCatalogLoading(false));
+                }}
+              >
+                <Text style={{ color: COLORS.ok }}>Tải lại thư viện</Text>
+              </Pressable>
+            </View>
+          )}
           {renderPage()}
         </ScrollView>
       </View>
@@ -567,13 +704,10 @@ export default function MoodFlowMain() {
 
       {/* Persistent Bottom Music Player */}
       <BottomPlayer
-        nowPlaying={nowPlaying}
-        playing={playing}
-        setPlaying={handleTogglePlay}
-        stageInfo={stageInfo}
+        bottomOffset={isDesktop ? 0 : 60}
         onOpenNowPlaying={() => setNowPlayingModal(true)}
         onNext={handleNextTrack}
-        onPrev={handlePrevTrack}
+        onPrev={previousTrack}
         onFinishJourney={() => setFeedbackModalOpen(true)}
       />
 
@@ -583,39 +717,29 @@ export default function MoodFlowMain() {
           track={nowPlaying}
           isPlaying={playing}
           onTogglePlay={handleTogglePlay}
+          elapsedSeconds={elapsedSeconds}
+          durationSeconds={durationSeconds}
+          onSeek={seekTo}
           currentMood={currentMood}
-          stageInfo={stageInfo}
+          stageInfo={stageInfo ?? undefined}
           onClose={() => setNowPlayingModal(false)}
           onNext={handleNextTrack}
-          onPrev={handlePrevTrack}
+          onPrev={previousTrack}
         />
       )}
 
       {/* Generating 5-Step Animation Modal */}
       {isGenerating && (
-        <GeneratingModal
-          stepIndex={generationStep}
-          currentMood={currentMood}
-        />
+        <GeneratingModal stepIndex={generationStep} currentMood={currentMood} />
       )}
-
-      {/* Pop-up Đánh giá Cảm xúc khi thoát app / Đăng xuất */}
       <SessionFeedbackModal
         visible={feedbackModalOpen}
-        onClose={() => {
-          setFeedbackModalOpen(false);
-          if (logoutPending) {
-            performActualLogout();
-          }
-        }}
-        onFeedbackSubmitted={() => {
-          setFeedbackModalOpen(false);
-          if (logoutPending) {
-            performActualLogout();
-          }
-        }}
         userId={userId}
         journey={journey}
+        onClose={() => {
+          setFeedbackModalOpen(false);
+          if (logoutPending) performActualLogout();
+        }}
       />
     </View>
   );
@@ -625,12 +749,12 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.bg,
-    position: 'relative',
-    overflow: 'hidden',
+    position: "relative",
+    overflow: "hidden",
   },
   body: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: "row",
   },
   mainScroll: {
     flex: 1,
@@ -641,19 +765,19 @@ const styles = StyleSheet.create({
     paddingTop: 20,
   },
   topLogoutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: 'rgba(251, 113, 133, 0.1)',
+    backgroundColor: "rgba(251, 113, 133, 0.1)",
     borderWidth: 1,
-    borderColor: 'rgba(251, 113, 133, 0.3)',
+    borderColor: "rgba(251, 113, 133, 0.3)",
   },
   topLogoutText: {
     color: COLORS.danger,
     fontSize: 12.5,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 });

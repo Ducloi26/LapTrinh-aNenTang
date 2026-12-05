@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, Platform } from 'react-native';
 import { ACTIVITIES, COLORS, DURATIONS, JourneySelection, MOODS } from '@/constants/moodflow';
 import SectionTitle from '@/components/moodflow/shared/SectionTitle';
 import Icon from '@/components/moodflow/shared/Icon';
+import { audioSynth, type ReferenceTuning } from '@/services/audio-service';
 import { CurrentUser } from '@/services/api-client';
 import { DEFAULT_JOURNEY_DEFAULTS, JourneyVisibility, PRIVACY_CHOICES, SettingsDocument, getSettings, renameCurrentUser, savePrivacyDefault, saveSettings } from '@/services/settings-service';
 
@@ -42,6 +43,25 @@ function Choices<T extends string | number>({ label, options, value, onChange, d
 }
 
 export default function SettingsPage({ user, onUserChanged, onDefaultsChanged, onLogout }: SettingsPageProps) {
+  const [referenceTuning, setReferenceTuning] = useState<ReferenceTuning>(
+    audioSynth.selectedReferenceTuning,
+  );
+  const [tuningError, setTuningError] = useState<string | null>(null);
+
+  const handleTuningChange = async (tuning: ReferenceTuning) => {
+    try {
+      await audioSynth.setReferenceTuning(tuning);
+      setReferenceTuning(tuning);
+      setTuningError(null);
+    } catch (error) {
+      setTuningError(
+        error instanceof Error
+          ? error.message
+          : 'Không thể lưu cài đặt tần số tham chiếu.',
+      );
+    }
+  };
+
   const [name, setName] = useState(user.displayName);
   const [nameSaving, setNameSaving] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -246,6 +266,50 @@ export default function SettingsPage({ user, onUserChanged, onDefaultsChanged, o
           </View>
         ))}
       </View>
+        <View style={styles.tuningSection}>
+          <Text style={styles.tuningTitle}>Tần số tham chiếu</Text>
+          <Text style={styles.tuningDescription}>
+            Chọn chuẩn A4 dùng để căn chỉnh binaural beats và hợp âm nền.
+          </Text>
+          {Platform.OS === 'web' ? (
+            <View style={styles.tuningOptions}>
+              {([432, 440] as const).map((tuning) => {
+                const selected = referenceTuning === tuning;
+                return (
+                  <Pressable
+                    key={tuning}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => void handleTuningChange(tuning)}
+                    style={[
+                      styles.tuningOption,
+                      selected && styles.tuningOptionActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.tuningOptionText,
+                        selected && styles.tuningOptionTextActive,
+                      ]}
+                    >
+                      {tuning} Hz
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : (
+            <Text style={styles.tuningDescription}>
+              Web Audio không khả dụng trên thiết bị này; lớp binaural dùng file có sẵn.
+            </Text>
+          )}
+          {tuningError && (
+            <Text accessibilityRole="alert" style={styles.tuningError}>
+              {tuningError}
+            </Text>
+          )}
+        </View>
+
       <Pressable accessibilityRole="button" onPress={onLogout} style={styles.logout}>
         <Icon name="logout" size={16} color={COLORS.danger} />
         <Text style={styles.error}>Đăng xuất khỏi MoodFlow</Text>
@@ -255,6 +319,52 @@ export default function SettingsPage({ user, onUserChanged, onDefaultsChanged, o
 }
 
 const styles = StyleSheet.create({
+  tuningSection: {
+    paddingVertical: 18,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  tuningTitle: {
+    color: COLORS.text,
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  tuningDescription: {
+    color: COLORS.muted,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 6,
+  },
+  tuningOptions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  tuningOption: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  tuningOptionActive: {
+    borderColor: COLORS.ok,
+    backgroundColor: 'rgba(103,232,249,0.12)',
+  },
+  tuningOptionText: {
+    color: COLORS.muted,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  tuningOptionTextActive: {
+    color: COLORS.ok,
+  },
+  tuningError: {
+    color: COLORS.danger,
+    fontSize: 12,
+    marginTop: 8,
+  },
   container: { maxWidth: 760, alignSelf: 'center', width: '100%', paddingBottom: 60, gap: 20 },
   card: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 20, gap: 12 },
   heading: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
