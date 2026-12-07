@@ -1,0 +1,12 @@
+[
+  { "id": "pop", "label": "Nhạc Pop", "description": "Giai điệu dễ nhớ, điệp khúc bắt tai", "aliases": ["Pop", "Nhạc trẻ", "V-Pop", "Vpop", "K-Pop", "Indie Pop", "Dance Pop", "Pop Rock", "Pop Ballad"], "audiusGenres": ["Pop"] },
+  { "id": "ballad", "label": "Nhạc Ballad", "description": "Nhịp chậm hoặc vừa, lời ca giàu cảm xúc", "aliases": ["Ballad", "Pop Ballad", "Acoustic Ballad", "Rock Ballad", "Power Ballad"], "audiusGenres": [], "audiusQuery": "ballad" },
+  { "id": "rap", "label": "Nhạc Rap", "description": "Đọc lời theo beat, chú trọng vần và ngắt nhịp", "aliases": ["Rap", "Hip-Hop/Rap", "Rap Việt", "Rap/Hip-Hop"], "audiusGenres": ["Hip-Hop/Rap"] },
+  { "id": "rb", "label": "Nhạc R&B", "description": "Nhịp có độ nhún, giọng hát luyến láy", "aliases": ["R&B", "R&B/Soul", "RNB", "Rhythm and Blues"], "audiusGenres": ["R&B/Soul"] },
+  { "id": "edm", "label": "Nhạc điện tử (EDM)", "description": "Âm thanh điện tử, beat rõ để nhảy", "aliases": ["EDM", "Nhạc điện tử", "Electronic Dance Music", "Electronic", "Deep House", "Dance", "Vinahouse", "Synthwave"], "audiusGenres": ["Electronic", "House", "Techno", "Trance", "Drum & Bass", "Dubstep", "Disco"] },
+  { "id": "hip_hop", "label": "Nhạc Hip-hop", "description": "Beat, bass và mẫu âm thanh lặp", "aliases": ["Hip-Hop", "HipHop", "Hip-Hop/Rap", "Rap/Hip-Hop", "Trap", "Boom Bap"], "audiusGenres": ["Hip-Hop/Rap"] },
+  { "id": "bolero", "label": "Nhạc Bolero", "description": "Nhịp bolero đặc trưng, lời ca trữ tình", "aliases": ["Bolero", "Bolero Việt", "Bolero Việt Nam"], "audiusGenres": [], "audiusQuery": "bolero" },
+  { "id": "rock", "label": "Nhạc Rock", "description": "Guitar điện, bass và trống nổi bật", "aliases": ["Rock", "Indie Rock", "Alternative Rock", "Soft Rock", "Hard Rock", "Pop Rock", "Rock Ballad", "Folk Rock"], "audiusGenres": ["Rock"] },
+  { "id": "cach_mang", "label": "Nhạc cách mạng", "description": "Chủ đề kháng chiến và xây dựng đất nước", "aliases": ["Cách mạng", "Nhạc đỏ", "Ca khúc cách mạng"], "audiusGenres": [], "audiusQuery": "nhạc cách mạng" },
+  { "id": "truyen_thong", "label": "Nhạc truyền thống", "description": "Làn điệu, nhạc cụ và lối diễn lưu truyền", "aliases": ["Truyền thống", "Dân ca", "Dân ca Việt Nam", "Nhạc dân gian", "Quan họ", "Hát xẩm", "Ca trù", "Đờn ca tài tử", "Nhạc dân tộc", "Traditional Music"], "audiusGenres": [], "audiusQuery": "dân ca" }
+]

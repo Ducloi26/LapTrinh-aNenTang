@@ -1,4 +1,4 @@
-import { COLORS, moodById, Track, TRACK_POOL, JourneySelection } from "@/constants/moodflow";
+import { COLORS, moodById, Track, TRACK_POOL, JourneySelection, NAV_ITEMS } from "@/constants/moodflow";
 import { PlayerQueueEntry, usePlayer } from "@/contexts/PlayerContext";
 import { supabase } from "@/lib/supabase";
 import { AIParsedResult } from "@/services/ai-prompt-parser";
@@ -57,8 +57,11 @@ import { ApiError, CurrentUser, cacheUser, clearSession } from '@/services/api-c
 import { DEFAULT_JOURNEY_DEFAULTS, getCurrentUser, getSettings } from '@/services/settings-service';
 import { getJourneyTracks, saveJourney } from '@/services/journey-service';
 
+const previewNavItems = NAV_ITEMS.filter(({ id }) => ['home', 'discover', 'journey'].includes(id));
+
 export default function MoodFlowMain() {
   const {
+    localPreview,
     playTrack: selectTrack,
     togglePlay,
     stop: stopPlayback,
@@ -122,12 +125,13 @@ export default function MoodFlowMain() {
   }, []);
 
   React.useEffect(() => {
+    if (localPreview) return;
     void refreshSession();
     return () => {
       sessionVersion.current += 1;
       sessionRequest.current?.abort();
     };
-  }, [refreshSession]);
+  }, [localPreview, refreshSession]);
 
   React.useEffect(() => {
     let active = true;
@@ -265,12 +269,12 @@ export default function MoodFlowMain() {
   const previousQueueEnd = useRef(queueEndCount);
   useEffect(() => {
     if (
-      queueEndCount !== previousQueueEnd.current &&
+      !localPreview && queueEndCount !== previousQueueEnd.current &&
       queue[currentIndex]?.historyContext?.stage
     )
       setFeedbackModalOpen(true);
     previousQueueEnd.current = queueEndCount;
-  }, [queueEndCount, queue, currentIndex]);
+  }, [localPreview, queueEndCount, queue, currentIndex]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !playing) return;
@@ -334,11 +338,17 @@ export default function MoodFlowMain() {
           activity: activeState.activity, duration: activeState.duration, tracks, trackPool,
           preferences: dnaPreferences, recentTrackIds,
         });
-        j.saveStatus = catalogError ? 'error' : 'saving';
-        j.saveError = catalogError ? `Chưa lưu DB: ${catalogError}` : undefined;
+        if (!localPreview) {
+          j.saveStatus = catalogError ? 'error' : 'saving';
+          j.saveError = catalogError ? `Chưa lưu DB: ${catalogError}` : undefined;
+        }
         setJourney(j);
         setIsGenerating(false);
         setPage('journey');
+        if (localPreview) {
+          playJourney(j);
+          return;
+        }
         let activeJourney = j;
         if (!catalogError) {
           try {
@@ -423,7 +433,7 @@ export default function MoodFlowMain() {
       currentIndex === queue.length - 1
     ) {
       void stopPlayback();
-      setFeedbackModalOpen(true);
+      if (!localPreview) setFeedbackModalOpen(true);
     } else nextTrack();
   };
 
@@ -444,6 +454,7 @@ export default function MoodFlowMain() {
 
   // Switch page content
   const renderPage = () => {
+    if (localPreview && !previewNavItems.some(({ id }) => id === page)) return null;
     switch (page) {
       case "home":
         return (
@@ -465,6 +476,7 @@ export default function MoodFlowMain() {
           <JourneyPage
             journey={journey}
             state={state}
+            readOnly={localPreview}
             onPlayTrack={handlePlayTrack}
             onJourneyChange={(next) => {
               if (renderedSession !== sessionVersion.current || logoutInFlight.current) return;
@@ -488,12 +500,13 @@ export default function MoodFlowMain() {
             preferredMoodId={state.moodFrom}
             preferredActivityId={state.activity}
             onSelectJourney={handleSelectJourney}
+            libraryTracks={libraryTracks}
+            onPlayTrack={handlePlayTrack}
           />
         );
       case 'mymusic':
         return (
           <MyMusicPage
-            tracks={libraryTracks}
             onPlayTrack={handlePlayTrack}
             onSelectJourney={handleSelectJourney}
             onGoToHome={() => setPage("home")}
@@ -586,7 +599,7 @@ export default function MoodFlowMain() {
   };
 
   // If user is not logged in, render AuthScreen
-  if (sessionChecking || sessionError) {
+  if (!localPreview && (sessionChecking || sessionError)) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bg, padding: 24, gap: 16 }}>
         {sessionChecking ? <ActivityIndicator color="#22D3EE" /> : (
@@ -601,7 +614,7 @@ export default function MoodFlowMain() {
     );
   }
 
-  if (!authed) {
+  if (!localPreview && !authed) {
     return (
       <AuthScreen
         onAuthSuccess={() => { void refreshSession(); }}
@@ -624,7 +637,8 @@ export default function MoodFlowMain() {
             setCollapsed={setCollapsed}
             currentMood={currentMood}
             userName={userName}
-            onLogout={handleLogout}
+            items={localPreview ? previewNavItems : undefined}
+            onLogout={localPreview ? undefined : handleLogout}
           />
         )}
 
@@ -636,19 +650,18 @@ export default function MoodFlowMain() {
           ]}
           showsVerticalScrollIndicator={false}
         >
-          {/* Top Quick Logout Button */}
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "flex-end",
-              marginBottom: 14,
-            }}
-          >
-            <Pressable onPress={handleLogout} style={styles.topLogoutBtn}>
-              <Icon name="logout" size={14} color={COLORS.danger} />
-              <Text style={styles.topLogoutText}>Đăng xuất</Text>
-            </Pressable>
-          </View>
+          {localPreview ? (
+            <Text style={styles.previewNotice}>
+              Chế độ xem thử trên máy này. Tạo hành trình và nghe nhạc từ danh mục công khai. Các mục cá nhân cần đăng nhập Supabase.
+            </Text>
+          ) : (
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 14 }}>
+              <Pressable onPress={handleLogout} style={styles.topLogoutBtn}>
+                <Icon name="logout" size={14} color={COLORS.danger} />
+                <Text style={styles.topLogoutText}>Đăng xuất</Text>
+              </Pressable>
+            </View>
+          )}
 
           {catalogLoading && (
             <Text style={{ color: COLORS.muted, marginBottom: 12 }}>
@@ -696,7 +709,9 @@ export default function MoodFlowMain() {
 
       {/* Mobile Navigation Bar */}
       {!isDesktop && (
-        <MobileNav page={page} setPage={setPage} onLogout={handleLogout} />
+        <MobileNav page={page} setPage={setPage}
+          items={localPreview ? previewNavItems : undefined}
+          onLogout={localPreview ? undefined : handleLogout} />
       )}
 
       {/* Floating AI Assistant Button & Popover */}
@@ -714,7 +729,7 @@ export default function MoodFlowMain() {
         onOpenNowPlaying={() => setNowPlayingModal(true)}
         onNext={handleNextTrack}
         onPrev={previousTrack}
-        onFinishJourney={() => setFeedbackModalOpen(true)}
+        onFinishJourney={localPreview ? undefined : () => setFeedbackModalOpen(true)}
       />
 
       {/* Full-Screen Now Playing Experience Modal */}
@@ -738,20 +753,31 @@ export default function MoodFlowMain() {
       {isGenerating && (
         <GeneratingModal stepIndex={generationStep} currentMood={currentMood} />
       )}
-      <SessionFeedbackModal
-        visible={feedbackModalOpen}
-        userId={userId}
-        journey={journey}
-        onClose={() => {
-          setFeedbackModalOpen(false);
-          if (logoutPending) performActualLogout();
-        }}
-      />
+      {!localPreview && (
+        <SessionFeedbackModal
+          visible={feedbackModalOpen}
+          userId={userId}
+          journey={journey}
+          onClose={() => {
+            setFeedbackModalOpen(false);
+            if (logoutPending) performActualLogout();
+          }}
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  previewNotice: {
+    color: COLORS.text,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14,
+  },
   root: {
     flex: 1,
     backgroundColor: COLORS.bg,

@@ -11,12 +11,14 @@ import { deleteJourney, saveJourney } from '@/services/journey-service';
 interface JourneyPageProps {
   journey: Journey | null;
   state: JourneySelection;
+  readOnly?: boolean;
   onPlayTrack: (track: Track, stage: Stage, stageIndex: number) => void;
   onJourneyChange: (journey: Journey) => void;
 }
 
 export default function JourneyPage({
   journey,
+  readOnly = false,
   onPlayTrack,
   onJourneyChange,
 }: JourneyPageProps) {
@@ -49,7 +51,7 @@ export default function JourneyPage({
   };
 
   const handleToggleSave = async () => {
-    if (saving || journey.saveStatus === 'saving') return;
+    if (readOnly || saving || journey.saveStatus === 'saving') return;
     setSaving(true);
     setFeedback(null);
     try {
@@ -70,7 +72,7 @@ export default function JourneyPage({
 
   return (
     <View style={styles.container}>
-      {journey.id && journey.saveStatus === 'saved' && journey.shareVersion !== undefined && (
+      {!readOnly && journey.id && journey.saveStatus === 'saved' && journey.shareVersion !== undefined && (
         <JourneyPrivacyControl key={journey.id} id={journey.id}
           privacy={{ is_public: journey.isPublic === true, share_version: journey.shareVersion }}
           onChanged={(value) => onJourneyChange({ ...journey, isPublic: value.is_public, shareVersion: value.share_version })} />
@@ -120,20 +122,18 @@ export default function JourneyPage({
             </LinearGradient>
           </Pressable>
 
-          <Pressable
-            onPress={handleToggleSave}
-            disabled={saving || journey.saveStatus === 'saving'}
-            style={[styles.saveBtn, saved && styles.saveBtnActive]}
-          >
-            <Icon
-              name="bookmark"
-              size={14}
-              color={saved ? '#22D3EE' : COLORS.text}
-            />
-            <Text style={[styles.saveBtnText, saved && { color: '#22D3EE' }]}>
-              {saving || journey.saveStatus === 'saving' ? 'Đang lưu...' : saved ? 'Đã lưu vào Thư viện' : 'Lưu hành trình'}
-            </Text>
-          </Pressable>
+          {!readOnly && (
+            <Pressable
+              onPress={handleToggleSave}
+              disabled={saving || journey.saveStatus === 'saving'}
+              style={[styles.saveBtn, saved && styles.saveBtnActive]}
+            >
+              <Icon name="bookmark" size={14} color={saved ? '#22D3EE' : COLORS.text} />
+              <Text style={[styles.saveBtnText, saved && { color: '#22D3EE' }]}>
+                {saving || journey.saveStatus === 'saving' ? 'Đang lưu...' : saved ? 'Đã lưu vào Thư viện' : 'Lưu hành trình'}
+              </Text>
+            </Pressable>
+          )}
         </View>
 
         {feedback || journey.saveError ? (
@@ -177,6 +177,7 @@ export default function JourneyPage({
                 <MusicCard
                   key={ti}
                   track={t}
+                  readOnly={readOnly}
                   onPlay={() => onPlayTrack(t, stage, i)}
                 />
               ))}

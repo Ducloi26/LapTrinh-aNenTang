@@ -26,6 +26,7 @@ export interface PlayerQueueEntry {
 }
 
 interface PlayerContextValue {
+  localPreview: boolean;
   queue: PlayerQueueEntry[];
   currentIndex: number;
   isPlaying: boolean;
@@ -67,9 +68,10 @@ interface PlayerContextValue {
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
-export function PlayerProvider({ children }: { children: ReactNode }) {
+export function PlayerProvider({ children, localPreview = false }: { children: ReactNode; localPreview?: boolean }) {
   const [writer] = useState(() => new ListeningHistoryWriter());
-  const [service] = useState(() => new PlayerService(new ListeningHistoryTracker((record) => writer.enqueue(record))));
+  const [service] = useState(() => new PlayerService(localPreview
+    ? undefined : new ListeningHistoryTracker((record) => writer.enqueue(record))));
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [catalogRevision, setCatalogRevision] = useState(0);
@@ -103,7 +105,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [service]);
 
   const loadEntry = useCallback(async (index: number, autoPlay: boolean) => {
-    const backendUser = getBackendSession()?.userId;
+    const backendUser = !localPreview && getBackendSession()?.userId;
     if (backendUser) { service.setHistoryUser(backendUser); setHistoryEnabled(true); }
     const entry = queueRef.current[index];
     if (!entry) return;
@@ -114,12 +116,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setError(null);
     setAnalysisSourceId(null);
     setAnalysisStatus(null);
-    const loading = service.load(entry.track, entry.historyContext);
+    // Preview playback can use a public stream without importing it into the catalog.
+    const track = localPreview ? { ...entry.track, audiusSourceId: undefined } : entry.track;
+    const loading = service.load(track, entry.historyContext);
     pendingLoad.current = loading;
     try {
       await loading;
       if (version !== request.current || !mounted.current) return;
-      setAnalysisSourceId(entry.track.id ? entry.track.audiusSourceId ?? null : null);
+      setAnalysisSourceId(!localPreview && entry.track.id ? entry.track.audiusSourceId ?? null : null);
       if (wantsPlay.current) {
         await service.play();
         if (version === request.current && !wantsPlay.current) service.pause();
@@ -129,7 +133,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     } finally {
       if (pendingLoad.current === loading) pendingLoad.current = null;
     }
-  }, [reportError, service]);
+  }, [localPreview, reportError, service]);
 
   useEffect(() => {
     if (!analysisSourceId) return;
@@ -164,13 +168,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setQueue(entries);
       setCatalogRevision(version => version + 1);
     });
-    const offAccount = bindListeningAccount(supabase.auth, (userId) => {
+    const offAccount = localPreview ? undefined : bindListeningAccount(supabase.auth, (userId) => {
       service.setHistoryUser(userId);
       setHistoryEnabled(Boolean(userId));
       if (userId) setGuestSessionError(null);
     }, () => writer.flush());
     const appStateListener = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void writer.flush();
+      if (!localPreview && next === 'active') void writer.flush();
     });
     const offProgress = service.onProgress((progress) => {
       if (progress.isPlaying && !progress.isBuffering) {
@@ -202,14 +206,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       offProgress(); offError(); offEnd();
       offHistory();
       offImported(); offImportStatus();
-      offAccount();
+      offAccount?.();
       appStateListener.remove();
       service.dispose();
     };
-  }, [loadEntry, reportError, service, writer]);
+  }, [loadEntry, localPreview, reportError, service, writer]);
 
   const play = useCallback(async () => {
-    const backendUser = getBackendSession()?.userId;
+    const backendUser = !localPreview && getBackendSession()?.userId;
     if (backendUser) { service.setHistoryUser(backendUser); setHistoryEnabled(true); }
     wantsPlay.current = true;
     setError(null);
@@ -231,7 +235,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     } catch (reason) {
       if (version === request.current) reportError(reason);
     }
-  }, [loadEntry, reportError, service, status.duration, status.position]);
+  }, [loadEntry, localPreview, reportError, service, status.duration, status.position]);
 
   const pause = useCallback(() => {
     wantsPlay.current = false;
@@ -249,16 +253,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     pendingLoad.current = null;
     service.stop();
     setError(null);
-    await service.retryImports();
-    await writer.flush();
-  }, [service, writer]);
+    if (!localPreview) {
+      await service.retryImports();
+      await writer.flush();
+    }
+  }, [localPreview, service, writer]);
 
   const retryHistory = useCallback(async () => {
-    await service.retryImports();
-    await writer.flush();
-  }, [service, writer]);
+    if (!localPreview) {
+      await service.retryImports();
+      await writer.flush();
+    }
+  }, [localPreview, service, writer]);
 
   const startGuestSession = useCallback(async () => {
+    if (localPreview) return;
     setGuestSessionLoading(true);
     setGuestSessionError(null);
     try {
@@ -272,7 +281,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     } finally {
       if (mounted.current) setGuestSessionLoading(false);
     }
-  }, [service, writer]);
+  }, [localPreview, service, writer]);
 
   const setPreset = useCallback(async (preset: SynthPresetId) => {
     setPresetId(preset);
@@ -321,7 +330,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<PlayerContextValue>(() => ({
-    queue, currentIndex, ...status,
+    localPreview, queue, currentIndex, ...status,
     nowPlaying: queue[currentIndex]?.track ?? null,
     stageInfo: queue[currentIndex]?.stageInfo ?? null,
     playing: status.isPlaying,
@@ -333,7 +342,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     startGuestSession, guestSessionLoading, guestSessionError,
     queueEndCount, analysisStatus,
     setPreset, setVolume, seekTo, playTrack, previousTrack, nextTrack, initializeLibrary,
-  }), [queue, currentIndex, status, presetId, volume, error, play, pause, togglePlay, stop, setPreset, setVolume, seekTo, playTrack, previousTrack, nextTrack, initializeLibrary, historyError, importError, catalogRevision, recentTrackIds, historyEnabled, historyRevision, retryHistory, startGuestSession, guestSessionLoading, guestSessionError, queueEndCount, analysisStatus]);
+  }), [localPreview, queue, currentIndex, status, presetId, volume, error, play, pause, togglePlay, stop, setPreset, setVolume, seekTo, playTrack, previousTrack, nextTrack, initializeLibrary, historyError, importError, catalogRevision, recentTrackIds, historyEnabled, historyRevision, retryHistory, startGuestSession, guestSessionLoading, guestSessionError, queueEndCount, analysisStatus]);
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }

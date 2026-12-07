@@ -42,6 +42,7 @@ export default function BottomPlayer({
     volume,
     error,
     isBuffering,
+    localPreview,
     historyError,
     historyEnabled,
     analysisStatus,
@@ -288,7 +289,7 @@ export default function BottomPlayer({
         )}
       </View>
 
-      {!historyEnabled && (
+      {!localPreview && !historyEnabled && (
         <View>
           <Pressable
             disabled={guestSessionLoading}

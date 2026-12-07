@@ -2,16 +2,27 @@ import type { Track } from '@/constants/moodflow';
 import { getBackendSession } from './backend-session';
 export interface AudiusTrack {
   sourceId: string; title: string; artist: string; audioUrl: string; cover: string;
-  durationSec: number; genre: string; shareUrl: string; licenseUrl: string;
+  durationSec: number; genre: string; genreGroupIds?: string[]; shareUrl: string; licenseUrl: string;
 }
-export async function searchAudius(query: string, offset = 0): Promise<{
-  data: AudiusTrack[]; nextOffset: number | null; testMode: boolean;
-}> {
-  const response = await fetch(`${process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:5000'}/api/audius/search?q=${encodeURIComponent(query)}&offset=${offset}`);
+
+type AudiusSongs = {
+  data: AudiusTrack[]; nextOffset: number | null; total?: number; testMode: boolean;
+};
+
+async function readAudius<T>(route: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`${process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:5000'}/api/audius${route}`, { signal });
   let result;
   try { result = await response.json(); } catch { throw new Error('Chưa có tìm kiếm Audius. Hãy khởi động lại backend.'); }
   if (!response.ok || !result.success || !Array.isArray(result.data)) throw new Error(result.error || 'Không tìm được nhạc Audius.');
   return result;
+}
+
+export function searchAudius(query: string, offset = 0, group = 'all', signal?: AbortSignal): Promise<AudiusSongs> {
+  return readAudius(`/search?q=${encodeURIComponent(query)}&offset=${offset}&group=${encodeURIComponent(group)}`, signal);
+}
+
+export function getAudiusGenreGroupTracks(group: string, offset = 0, signal?: AbortSignal): Promise<AudiusSongs> {
+  return readAudius(`/genre-groups/${encodeURIComponent(group)}?offset=${offset}`, signal);
 }
 export function audiusToTrack(song: AudiusTrack): Track {
   const sec = Math.max(0, Math.floor(song.durationSec));

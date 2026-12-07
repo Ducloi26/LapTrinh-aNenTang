@@ -114,6 +114,38 @@ npm run web
 ## 🛑 Cách tắt ứng dụng
 - Nhấn tổ hợp phím **`Ctrl + C`** ở từng tab Terminal khi muốn dừng máy chủ.
 
+## Nhập nhạc với ảnh bìa tĩnh
+
+Dùng FFmpeg và FFprobe có bộ mã hóa `libwebp` và `libmp3lame`. Lệnh đọc tệp âm thanh hoặc video từ đường dẫn trên máy hoặc link tải trực tiếp HTTPS, rồi tạo `audio.mp3` 96 kbps. Ảnh `cover.webp` có tối đa 640 px mỗi cạnh. Nếu chỉ nhập âm thanh, MoodFlow có thể dùng ảnh bìa mặc định. Dùng nguồn mà bạn có quyền lưu trữ và phát công khai. [Tải FFmpeg](https://ffmpeg.org/download.html)
+
+Tạo `backend/data/danh-sach-nhac.json` theo mẫu sau. Đường dẫn `file` tính từ thư mục chứa tệp JSON. Có thể bỏ `genre` để bài nhận nhãn `Chưa phân loại`. Dùng `sourceUrl` để lưu trang ghi công hoặc điều kiện sử dụng của bản ghi mới.
+
+```json
+[
+  { "file": "video/bai-01.mp4", "title": "Tên bài hát", "artist": "Tên ca sĩ", "genre": "Bolero" },
+  { "url": "https://media.example.com/bai-02.mp4", "title": "Bài từ cloud", "artist": "Tên ca sĩ" },
+  { "url": "https://media.example.com/bai-03.mp3", "sourceUrl": "https://media.example.com/ghi-cong/bai-03", "title": "Bài dùng ảnh mặc định", "artist": "Tên ca sĩ" }
+]
+```
+
+Chạy thử từ thư mục gốc. Ảnh và MP3 nằm trong `backend/data/imported-music/` để nghe và kiểm tra trước khi tải lên.
+
+```powershell
+npm.cmd run import:music -- backend/data/danh-sach-nhac.json
+```
+
+Để nhập vào kho nhạc, dùng một bucket R2 dành cho nội dung công khai. Cấu hình `R2_ACCOUNT_ID`, `R2_BUCKET` và `R2_PUBLIC_URL` trong `backend/.env`. `R2_PUBLIC_URL` là địa chỉ `r2.dev` khi chạy thử hoặc tên miền công khai đã nối với bucket. Lệnh dùng phiên `npx wrangler login` sẵn có hoặc `CLOUDFLARE_API_TOKEN` có quyền ghi vào bucket. Cấu hình thêm `SUPABASE_SECRET_KEY` hoặc `SUPABASE_SERVICE_ROLE_KEY` của dự án Supabase. [Đăng nhập Cloudflare CLI](https://developers.cloudflare.com/r2/get-started/cli/) · [Địa chỉ công khai của R2](https://developers.cloudflare.com/r2/buckets/public-buckets/)
+
+```powershell
+npm.cmd run import:music -- backend/data/danh-sach-nhac.json --publish
+```
+
+Khi dùng `--publish`, FFmpeg đọc qua HTTPS hoặc trực tiếp từ tệp nguồn. Chương trình giữ ảnh và âm thanh của từng bài trong RAM để gửi lên R2. Có thể truyền JSON qua đầu vào chuẩn với `npm.cmd run import:music -- - --publish`. Với video lớn, máy chủ nguồn cần hỗ trợ đọc từng phần để FFmpeg tua tới khung hình cần lấy.
+
+Để chuyển một bài đã có sang phát từ R2, nhập `trackId` bằng UUID trong cột `bai_hat.id`. Lệnh cập nhật đường dẫn âm thanh và thời lượng trên chính bản ghi đó. Lệnh cũng cập nhật ảnh bìa nếu có khung hình hoặc ảnh tại `coverUrl`.
+
+Lệnh kiểm tra ảnh và khả năng phát MP3 qua URL công khai trước khi thêm bài vào `public.bai_hat`. Cùng một tệp video có cùng ID khi chạy lại, và bản ghi đã nhập giữ thông tin đã được sửa trên Supabase. `backend/.env` và `backend/data/` được Git bỏ qua.
+
 ## Phát nhạc, lịch sử nghe và chế độ khách
 
 - [Danh sách file và cách sắp xếp sau merge](docs/PLAYER_HISTORY_FILES.md)

@@ -86,7 +86,7 @@ export class PlayerService {
         onProgress: (progress) => {
           if (generation !== this.generation) return;
           this.history?.update(progress);
-          if (!importStarted && track.audiusSourceId && progress.isPlaying && !progress.isBuffering) {
+          if (!importStarted && !track.id && track.audiusSourceId && progress.isPlaying && !progress.isBuffering) {
             importStarted = true;
             void this.librarySync.sync(track);
           }

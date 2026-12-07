@@ -240,15 +240,26 @@ test('catalog validates placeholder config and distinguishes connection, permiss
   assert.match(describeCatalogError({}, 0, true), /15 giây/);
 });
 
-test('catalog load uses configured Supabase project and preserves real failure details', async () => {
-  let response = {data:[{id:'test',title:'Real source',audio_url:'https://project.supabase.co/song.mp3'}],error:null,status:200};
+test('catalog loads source links from bai_hat and can fall back to tracks', async () => {
+  const song = {id:'test',title:'Real source',audio_url:'https://project.supabase.co/song.mp3',source_url:'https://example.com/source'};
+  let response = {data:[song],error:null,status:200};
   let selectedTable;
-  const query = {select() {return query;},limit() {return query;},async abortSignal() {return response;}};
+  let tryLegacy = false;
+  const query = {
+    select() {return query;}, is() {return query;}, order() {return query;}, range() {return query;},
+    async abortSignal() {
+      if (tryLegacy && selectedTable === 'bai_hat') return { data: null, error: { code: 'PGRST205' }, status: 404 };
+      return response;
+    },
+  };
   const { loadMusicCatalog } = loadModule('services/track-catalog.ts', {
     '../lib/supabase': {supabase: {from(table) {selectedTable=table;return query;}}},
   }, {process:{env:{EXPO_PUBLIC_SUPABASE_URL:'https://real-project.supabase.co',EXPO_PUBLIC_SUPABASE_ANON_KEY:'test-key'}}});
-  assert.equal((await loadMusicCatalog()).tracks[0].id,'test');
-  assert.equal(selectedTable,'tracks');
+  assert.equal((await loadMusicCatalog()).tracks[0].sourceUrl, song.source_url);
+  assert.equal(selectedTable, 'bai_hat');
+  tryLegacy = true;
+  assert.equal((await loadMusicCatalog()).tracks[0].id, 'test');
+  assert.equal(selectedTable, 'tracks');
   response={data:null,error:{code:'42501',message:'permission denied'},status:403};
   await assert.rejects(loadMusicCatalog(), /SELECT/);
 });

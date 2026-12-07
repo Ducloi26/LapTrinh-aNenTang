@@ -1,20 +1,20 @@
 import React from 'react';
 import { View, Pressable, StyleSheet } from 'react-native';
-import { COLORS, NAV_ITEMS } from '@/constants/moodflow';
+import { COLORS, NAV_ITEMS, NavItem } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
 
 interface MobileNavProps {
   page: string;
   setPage: (p: string) => void;
+  items?: NavItem[];
   onLogout?: () => void;
 }
 
-export default function MobileNav({ page, setPage, onLogout }: MobileNavProps) {
-  const items = NAV_ITEMS.slice(0, 5);
+export default function MobileNav({ page, setPage, onLogout, items = NAV_ITEMS }: MobileNavProps) {
 
   return (
     <View style={styles.container}>
-      {items.map((item) => {
+      {items.slice(0, 5).map((item) => {
         const active = page === item.id;
         return (
           <Pressable
@@ -32,13 +32,13 @@ export default function MobileNav({ page, setPage, onLogout }: MobileNavProps) {
           </Pressable>
         );
       })}
-      <Pressable accessibilityRole="button" accessibilityLabel="Cài đặt" onPress={() => setPage('settings')} style={styles.tab}>
+      {items.some(({ id }) => id === 'settings') && <Pressable accessibilityRole="button" accessibilityLabel="Cài đặt" onPress={() => setPage('settings')} style={styles.tab}>
         <Icon
           name="settings"
           size={20}
           color={page === 'settings' ? COLORS.text : COLORS.faint}
         />
-      </Pressable>
+      </Pressable>}
       {onLogout && (
         <Pressable accessibilityRole="button" accessibilityLabel="Đăng xuất" onPress={onLogout} style={styles.tab}>
           <Icon name="logout" size={18} color={COLORS.danger} />

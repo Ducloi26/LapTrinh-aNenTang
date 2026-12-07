@@ -8,6 +8,7 @@ import { request } from '@/services/api-client';
 interface MusicCardProps {
   track: Track;
   onPlay: () => void;
+  readOnly?: boolean;
   initialLiked?: boolean;
   onToggleLike?: (track: Track, isLiked: boolean) => void;
 }
@@ -15,6 +16,7 @@ interface MusicCardProps {
 export default function MusicCard({
   track,
   onPlay,
+  readOnly = false,
   initialLiked = false,
   onToggleLike,
 }: MusicCardProps) {
@@ -23,7 +25,7 @@ export default function MusicCard({
   const [likeError, setLikeError] = useState<string | null>(null);
 
   const handleToggleLike = async () => {
-    if (loadingLike) return;
+    if (readOnly || loadingLike) return;
 
     try {
       setLoadingLike(true);
@@ -76,20 +78,16 @@ export default function MusicCard({
             <Pressable onPress={onPlay} style={styles.actionBtn}>
               <Icon name="play" size={12} color="#FFF" />
             </Pressable>
-            <Pressable
-              onPress={handleToggleLike}
-              disabled={loadingLike}
-              style={styles.actionBtnTransparent}
-            >
-              <Icon
-                name="heart"
-                size={14}
-                color={liked ? "#F472B6" : COLORS.faint}
-              />
-            </Pressable>
-            <Pressable style={styles.actionBtnTransparent}>
-              <Icon name="plus" size={14} color={COLORS.faint} />
-            </Pressable>
+            {!readOnly && (
+              <>
+                <Pressable onPress={handleToggleLike} disabled={loadingLike} style={styles.actionBtnTransparent}>
+                  <Icon name="heart" size={14} color={liked ? '#F472B6' : COLORS.faint} />
+                </Pressable>
+                <Pressable style={styles.actionBtnTransparent}>
+                  <Icon name="plus" size={14} color={COLORS.faint} />
+                </Pressable>
+              </>
+            )}
           </View>
         </View>
 

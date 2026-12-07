@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,10 +10,10 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { ActivityId, ACTIVITIES, COLORS, MOODS, MoodId } from '@/constants/moodflow';
+import { ActivityId, ACTIVITIES, COLORS, MOODS, MoodId, Track } from '@/constants/moodflow';
 import SectionTitle from '@/components/moodflow/shared/SectionTitle';
 import DiscoverCard from '@/components/moodflow/discover/DiscoverCard';
-import AudiusSearch from './AudiusSearch';
+import CatalogPlayback, { CatalogPlaybackSource } from './CatalogPlayback';
 import Icon from '@/components/moodflow/shared/Icon';
 import {
   calculateMatchScore,
@@ -20,24 +22,47 @@ import {
   getPublicDiscoverJourneys,
 } from '@/services/discover-service';
 import { Journey } from '@/services/journey-generator';
+import { classifyMusicGenre, describeMusicGenres, musicGenreGroups } from '@/services/music-genres';
+import { CatalogEmbed, loadCatalogEmbeds } from '@/services/track-catalog';
+import { parseYouTubeLink } from '@/services/youtube-link';
+import { usePlayer } from '@/contexts/PlayerContext';
 
 interface DiscoverPageProps {
   preferredMoodId?: MoodId;
   preferredActivityId?: ActivityId;
   onSelectJourney?: (journey: Journey) => void;
+  libraryTracks: Track[];
+  onPlayTrack: (track: Track) => void;
 }
+
+const catalogPageSize = 40;
 
 function normalizeText(value: string): string {
   return value.toLocaleLowerCase('vi').normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 }
 
+function normalizeCatalogSearch(value: string): string {
+  return normalizeText(value).replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 export default function DiscoverPage({
   preferredMoodId,
   preferredActivityId,
   onSelectJourney,
+  libraryTracks,
+  onPlayTrack,
 }: DiscoverPageProps) {
+  const { pause } = usePlayer();
   const [journeys, setJourneys] = React.useState<DiscoverJourney[]>([]);
+  const [genreId, setGenreId] = React.useState('all');
+  const [catalogPage, setCatalogPage] = React.useState(0);
+  const [catalogEmbeds, setCatalogEmbeds] = React.useState<CatalogEmbed[]>([]);
+  const [catalogSearch, setCatalogSearch] = React.useState('');
+  const [catalogError, setCatalogError] = React.useState('');
+  const [catalogLoading, setCatalogLoading] = React.useState(true);
+  const [catalogRetry, setCatalogRetry] = React.useState(0);
+  const [catalogPlayback, setCatalogPlayback] = React.useState<CatalogPlaybackSource | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [retry, setRetry] = React.useState(0);
@@ -45,6 +70,26 @@ export default function DiscoverPage({
   const [debouncedSearch, setDebouncedSearch] = React.useState('');
   const [selectedActivity, setSelectedActivity] = React.useState<ActivityId | null>(null);
   const [selectedMood, setSelectedMood] = React.useState<MoodId | null>(null);
+
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setCatalogError('Kho nhạc tải quá lâu. Hãy thử tải lại.');
+      setCatalogLoading(false);
+    }, 15000);
+    setCatalogLoading(true);
+    setCatalogError('');
+    void loadCatalogEmbeds(controller.signal).then(embeds => {
+      if (!controller.signal.aborted) setCatalogEmbeds(embeds);
+    }).catch(error => {
+      if (!controller.signal.aborted) setCatalogError(error.message);
+    }).finally(() => {
+      clearTimeout(timeout);
+      if (!controller.signal.aborted) setCatalogLoading(false);
+    });
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [catalogRetry]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchText.trim()), 300);
@@ -98,15 +143,123 @@ export default function DiscoverPage({
   ]);
 
   const hasFilters = !!debouncedSearch || !!selectedActivity || !!selectedMood;
+  const currentGenre = musicGenreGroups.find(group => group.id === genreId);
+  const catalog = React.useMemo(() => {
+    const audioIds = new Set(libraryTracks.map(track => track.id));
+    const embeds = catalogEmbeds.filter(track => !audioIds.has(track.id));
+    return [...embeds, ...libraryTracks].map(track => ({
+      track, groups: classifyMusicGenre(track.genre), searchable: normalizeCatalogSearch(`${track.title} ${track.artist}`),
+    }));
+  }, [catalogEmbeds, libraryTracks]);
+  const catalogTerm = normalizeCatalogSearch(catalogSearch);
+  const filteredTracks = catalog.filter(({ groups, searchable }) =>
+    (genreId === 'all' || groups.includes(genreId)) && searchable.includes(catalogTerm));
+  const pageCount = Math.max(1, Math.ceil(filteredTracks.length / catalogPageSize));
+  const page = Math.min(catalogPage, pageCount - 1);
+  const pageTracks = filteredTracks.slice(page * catalogPageSize, (page + 1) * catalogPageSize);
+  const chooseGenre = (id: string) => {
+    setGenreId(id);
+    setCatalogPage(0);
+  };
+  const openOriginal = (url: string) => {
+    void Linking.openURL(url).catch(() => setCatalogError('Không mở được bản gốc của bài hát.'));
+  };
+  const playCatalogTrack = (track: Track | CatalogEmbed) => {
+    if ('provider' in track) {
+      const source = track.provider === 'youtube'
+        ? parseYouTubeLink(`https://www.youtube.com/watch?v=${track.sourceId}`)
+        : {
+          watchUrl: `https://open.spotify.com/track/${track.sourceId}`,
+          embedUrl: `https://open.spotify.com/embed/track/${track.sourceId}`,
+        };
+      if (!source) return;
+      pause();
+      if (Platform.OS === 'web') {
+        setCatalogPlayback({ ...source, provider: track.provider });
+      } else {
+        openOriginal(source.watchUrl);
+      }
+      return;
+    }
+    setCatalogPlayback(null);
+    onPlayTrack(track);
+  };
 
   return (
     <View style={styles.container}>
       <SectionTitle
         title="Khám phá"
-        subtitle="Tìm hành trình âm nhạc công khai phù hợp với tâm trạng và hoạt động của bạn."
+        subtitle="Nghe nhạc theo thể loại và khám phá hành trình công khai."
       />
 
-      <AudiusSearch />
+      <Text accessibilityRole="header" style={styles.catalogTitle}>Kho nhạc</Text>
+      <View style={styles.genreFilters}>
+        <Text style={styles.genreTitle}>Nhóm nhạc</Text>
+        <View style={styles.wrapChips}>
+          <FilterChip label="Tất cả nhóm" selected={genreId === 'all'} onPress={() => chooseGenre('all')} />
+          {musicGenreGroups.map(group => <FilterChip key={group.id} label={group.label}
+            selected={genreId === group.id} onPress={() => chooseGenre(group.id)} />)}
+        </View>
+        {currentGenre && <Text style={styles.stateText}>({currentGenre.description})</Text>}
+      </View>
+      <View style={styles.catalog}>
+        <View style={styles.searchBox}>
+          <Icon name="search" size={18} color={COLORS.muted} />
+          <TextInput accessibilityLabel="Tìm bài trong kho nhạc" placeholder="Tìm bài hát hoặc ca sĩ"
+            placeholderTextColor={COLORS.faint} style={styles.searchInput} value={catalogSearch}
+            onChangeText={text => { setCatalogSearch(text); setCatalogPage(0); }} />
+          {!!catalogSearch && <Pressable accessibilityRole="button" accessibilityLabel="Xóa tìm bài trong kho nhạc"
+            onPress={() => { setCatalogSearch(''); setCatalogPage(0); }}>
+            <Icon name="close" size={17} color={COLORS.muted} />
+          </Pressable>}
+        </View>
+        {catalogPlayback && <CatalogPlayback source={catalogPlayback} onClose={() => setCatalogPlayback(null)} onOpen={openOriginal} />}
+        {!!catalogError && <View style={styles.wrapChips}>
+          <Text accessibilityRole="alert" style={styles.errorText}>{catalogError}</Text>
+          <Pressable accessibilityRole="button" onPress={() => setCatalogRetry(retry => retry + 1)}>
+            <Text style={styles.genreTitle}>Tải lại kho nhạc</Text>
+          </Pressable>
+        </View>}
+        <Text accessibilityLiveRegion="polite" style={styles.genreTitle}>
+          {catalogLoading ? 'Đang tải kho nhạc…' : `${filteredTracks.length} bài trong kho nhạc`}
+        </Text>
+        {!catalogLoading && filteredTracks.length === 0 && <Text style={styles.stateText}>Không tìm thấy bài phù hợp.</Text>}
+        {pageCount > 1 && <View style={styles.catalogPaging}>
+          <Text style={styles.stateText}>Trang {page + 1} / {pageCount}</Text>
+          <View style={styles.wrapChips}>
+            {[
+              { label: 'Trang đầu', to: 0 },
+              { label: 'Trang trước', to: Math.max(0, page - 1) },
+              { label: 'Trang sau', to: Math.min(pageCount - 1, page + 1) },
+              { label: 'Trang cuối', to: pageCount - 1 },
+            ].map(({ label, to }) => (
+              <Pressable key={label} accessibilityRole="button" disabled={to === page}
+                accessibilityState={{ disabled: to === page }} onPress={() => setCatalogPage(to)}
+                style={[styles.chip, to === page && styles.catalogPageDisabled]}>
+                <Text style={styles.chipText}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>}
+        {pageTracks.map(({ track, groups }) => {
+          const sourceUrl = 'sourceUrl' in track ? track.sourceUrl : undefined;
+          return (
+            <View key={track.id || ('audioUrl' in track ? track.audioUrl : track.title)} style={styles.catalogTrack}>
+              <Pressable style={styles.catalogPlay} accessibilityRole="button"
+                accessibilityLabel={`Phát ${track.title}`} onPress={() => playCatalogTrack(track)}>
+                <Icon name="play" size={16} color={COLORS.ok} />
+                <View style={styles.catalogTrackInfo}>
+                  <Text style={styles.genreTitle}>{track.title}</Text>
+                  <Text style={styles.catalogDetail}>{track.artist} · {describeMusicGenres(groups) || track.genre}</Text>
+                </View>
+              </Pressable>
+              {sourceUrl && <Pressable accessibilityRole="link" onPress={() => openOriginal(sourceUrl)}>
+                <Text style={styles.catalogSource}>Nguồn bản ghi</Text>
+              </Pressable>}
+            </View>
+          );
+        })}
+      </View>
       <View style={styles.searchBox}>
         <Icon name="search" size={18} color={COLORS.muted} />
         <TextInput
@@ -268,6 +421,18 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingRight: 4,
   },
+  wrapChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  genreFilters: { gap: 10, marginVertical: 16 },
+  catalogTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
+  genreTitle: { color: COLORS.text, fontSize: 14, fontWeight: '700' },
+  catalog: { gap: 10, padding: 16, marginBottom: 24, borderRadius: 14, backgroundColor: COLORS.surface2 },
+  catalogTrack: { paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  catalogPlay: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  catalogTrackInfo: { flex: 1, gap: 3 },
+  catalogDetail: { color: COLORS.muted, fontSize: 13 },
+  catalogSource: { color: COLORS.ok, fontSize: 12 },
+  catalogPaging: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  catalogPageDisabled: { opacity: 0.45 },
   chip: {
     borderWidth: 1,
     borderColor: COLORS.border,

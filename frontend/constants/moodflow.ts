@@ -105,6 +105,7 @@ export interface Track {
   duration: string;
   cover: string;
   audioUrl?: string;
+  sourceUrl?: string;
   bpm?: number;
   valence?: number;
   vocal?: boolean;

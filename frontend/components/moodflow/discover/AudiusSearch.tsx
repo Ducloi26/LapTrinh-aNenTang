@@ -1,36 +1,66 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ACTIVITIES, COLORS, MOODS } from '@/constants/moodflow';
 import { usePlayer } from '@/contexts/PlayerContext';
-import { AudiusTrack, audiusToTrack, searchAudius } from '@/services/audius-search-service';
+import { AudiusTrack, audiusToTrack, getAudiusGenreGroupTracks, searchAudius } from '@/services/audius-search-service';
+import { describeMusicGenres } from '@/services/music-genres';
 
-export default function AudiusSearch() {
-  const { playTrack, nowPlaying, error: playbackError } = usePlayer();
-  const [query, setQuery] = useState('Sơn Tùng M-TP');
+export default function AudiusSearch({ genreId }: { genreId: string }) {
+  const { localPreview, playTrack, nowPlaying, error: playbackError } = usePlayer();
+  const [query, setQuery] = useState('');
+  const [term, setTerm] = useState('');
   const [songs, setSongs] = useState<AudiusTrack[]>([]);
   const [next, setNext] = useState<number | null>(null);
+  const [total, setTotal] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [searched, setSearched] = useState(false);
-  const [testMode, setTestMode] = useState(true);
   const [moodId, setMoodId] = useState<string | null>(null);
   const [activityId, setActivityId] = useState<string | null>(null);
-  const term = useRef('');
-  const search = async (more = false) => {
-    if (busy || (!more && !query.trim())) return;
-    const value = more ? term.current : query.trim();
-    setBusy(true); setError(''); setSearched(true);
-    if (!more) { setSongs([]); setNext(null); term.current = value; }
+  const pending = useRef<AbortController | null>(null);
+
+  const loadSongs = useCallback(async (requested: string, offset = 0) => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setError('');
+    if (!offset) {
+      setSongs([]);
+      setNext(null);
+      setTotal(undefined);
+    }
     try {
-      const result = await searchAudius(value, more ? next ?? 0 : 0);
-      setSongs(previous => more ? [...previous, ...result.data.filter(item => !previous.some(p => p.sourceId === item.sourceId))] : result.data);
-      setNext(result.nextOffset); setTestMode(result.testMode);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Không tìm được nhạc.'); }
-    finally { setBusy(false); }
+      const result = requested
+        ? await searchAudius(requested, offset, genreId, controller.signal)
+        : await getAudiusGenreGroupTracks(genreId, offset, controller.signal);
+      if (controller.signal.aborted) return;
+      setSongs(previous => offset ? [...previous, ...result.data.filter(item => !previous.some(p => p.sourceId === item.sourceId))] : result.data);
+      setNext(result.nextOffset);
+      setTotal(result.total);
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Không tìm được nhạc.');
+    } finally {
+      if (pending.current === controller) setBusy(false);
+    }
+  }, [genreId]);
+
+  useEffect(() => {
+    void loadSongs(term);
+    return () => { pending.current?.abort(); pending.current = null; };
+  }, [loadSongs, term]);
+
+  const search = () => {
+    const requested = query.trim();
+    if (requested === term) void loadSongs(term);
+    else setTerm(requested);
   };
+
   return <View style={styles.panel}>
     <Text style={styles.title}>Nghe nhạc Audius</Text>
-    <Text style={styles.hint}>Bài phát thành công sẽ tự thêm vào kho nhạc để dùng cho hành trình sau. Nghe ít nhất 5 giây rồi đổi bài hoặc dừng để lưu lịch sử. Bản edit/remix có thể khác bản gốc.</Text>
+    <Text style={styles.hint}>{localPreview
+      ? 'Nghe thử các bản công khai trên Audius.'
+      : 'Khi phát, bài được thêm vào thư viện để lưu lịch sử và cập nhật Music DNA.'}</Text>
+    {!localPreview && <>
     <Text style={styles.title}>Tâm trạng khi nghe (tùy chọn)</Text>
     <View style={styles.row}>
       {[{ id: null, label: 'Không chọn' }, ...MOODS].map(mood => (
@@ -52,19 +82,25 @@ export default function AudiusSearch() {
       ))}
     </View>
     <Text style={styles.hint}>Lựa chọn áp dụng khi bấm Phát và được giữ cho hàng đợi đó. Không chọn thì để trống.</Text>
+    </>}
     <View style={styles.row}>
       <TextInput value={query} onChangeText={setQuery} editable={!busy} maxLength={200}
         accessibilityLabel="Tìm nhạc Audius" placeholder="Tên bài, nghệ sĩ hoặc piano, ambient..."
-        placeholderTextColor={COLORS.faint} style={styles.input} onSubmitEditing={() => void search()} />
-      <Pressable disabled={busy || !query.trim()} onPress={() => void search()} style={styles.button} accessibilityRole="button"><Text>Tìm nhạc</Text></Pressable>
+        placeholderTextColor={COLORS.faint} style={styles.input} onSubmitEditing={search} />
+      <Pressable disabled={busy} onPress={search} style={styles.button} accessibilityRole="button"><Text>Tìm nhạc</Text></Pressable>
     </View>
     {busy && <ActivityIndicator color={COLORS.ok} />}
-    {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-    {searched && !busy && !error && songs.length === 0 && <Text style={styles.hint}>Không tìm thấy bài phù hợp trong kho Audius.</Text>}
+    {!!error && <>
+      <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
+      <Pressable accessibilityRole="button" onPress={() => void loadSongs(term, next ?? 0)}><Text style={styles.link}>Tải lại bài hát</Text></Pressable>
+    </>}
+    {!busy && !error && songs.length === 0 && <Text style={styles.hint}>Chưa tìm thấy bài có nhãn phù hợp trên Audius.</Text>}
+    {total !== undefined && songs.length > 0 && <Text style={styles.hint}>{songs.length} / {total} bài</Text>}
     {songs.map(song => <View key={song.sourceId} style={styles.song}>
       {!!song.cover && <Image source={{uri: song.cover}} style={styles.cover} />}
       <View style={styles.info}>
-        <Text style={styles.title}>{song.title}</Text><Text style={styles.hint}>{song.artist} · {audiusToTrack(song).duration}</Text>
+        <Text style={styles.title}>{song.title}</Text>
+        <Text style={styles.hint}>{song.artist} · {describeMusicGenres(song.genreGroupIds ?? []) || song.genre} · {audiusToTrack(song).duration}</Text>
         <View style={styles.row}>
           <Pressable accessibilityRole="button" onPress={() => {
             const queue = songs.map(s => ({ track: audiusToTrack(s), stageInfo: null,
@@ -77,7 +113,7 @@ export default function AudiusSearch() {
       </View>
     </View>)}
     {songs.some(song => song.audioUrl === nowPlaying?.audioUrl) && playbackError && <Text style={styles.error}>{playbackError}</Text>}
-    {next !== null && <Pressable disabled={busy} onPress={() => void search(true)}><Text style={styles.link}>Xem thêm kết quả</Text></Pressable>}
+    {next !== null && <Pressable accessibilityRole="button" disabled={busy} onPress={() => void loadSongs(term, next)}><Text style={styles.link}>Xem thêm kết quả</Text></Pressable>}
   </View>;
 }
 const styles = StyleSheet.create({

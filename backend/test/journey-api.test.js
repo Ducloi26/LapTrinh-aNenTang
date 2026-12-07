@@ -29,6 +29,8 @@ function loadModule(relative, mocks = {}) {
       if (name in mocks) return mocks[name];
       if (name === '@/constants/moodflow') return loadModule('frontend/constants/moodflow.ts');
       if (name === './journey-generator') return loadModule('frontend/services/journey-generator.ts');
+      if (name === './track-selection') return loadModule('frontend/services/track-selection.ts');
+      if (name === './backend-session') return loadModule('frontend/services/backend-session.ts');
       if (name === './api-client') return loadModule('frontend/services/api-client.ts', mocks);
       throw new Error(`Unexpected import: ${name}`);
     },

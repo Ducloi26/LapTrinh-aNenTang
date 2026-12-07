@@ -48,6 +48,9 @@ yarn-error.*
 *.local
 backend/data/
 data/
+/docs/moodflow-catalog/
+/backend/sql/doi-ten-bang-tieng-viet.sql
+/backend/sql/nhap-bai-hat-youtube.sql
 
 # Tài liệu kế hoạch & word (không push lên git)
 /THONG_KE_CHUC_NANG_DA_LAM/

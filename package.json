@@ -12,6 +12,7 @@
     "typecheck": "npm --prefix frontend run typecheck",
     "test": "npm --prefix frontend test",
     "test:db": "npm --prefix supabase test",
+    "import:music": "npm --prefix backend run import:music --",
     "dev:backend": "npm --prefix backend run dev",
     "install:all": "cd frontend && npm install && cd ../backend && npm install && cd ../supabase && npm install"
   }
