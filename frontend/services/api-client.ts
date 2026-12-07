@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+import { notifyBackendSessionChange } from './backend-session';
 
 export interface CurrentUser {
   id: string;
@@ -36,6 +37,7 @@ export async function saveSession(token: string, user: CurrentUser): Promise<voi
   if (typeof token !== 'string' || !token) throw new Error('Máy chủ chưa cấp phiên đăng nhập.');
   await write('moodflow_token', token);
   await cacheUser(user);
+  notifyBackendSessionChange();
 }
 
 export async function clearSession(): Promise<void> {
@@ -44,6 +46,7 @@ export async function clearSession(): Promise<void> {
       if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
     } else await AsyncStorage.removeItem(key);
   }
+  notifyBackendSessionChange();
 }
 
 export async function request<T = Record<string, unknown>>(path: string, options: RequestInit = {}, authenticated = true): Promise<T> {

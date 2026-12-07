@@ -9,6 +9,7 @@ import {
   StageKey,
 } from '@/constants/moodflow';
 import type { DNARecommendationPreferences } from '@/services/dna-service';
+import { selectionKey } from './track-selection';
 
 export interface Stage {
   key: StageKey;
@@ -89,8 +90,11 @@ export function generateJourney(params: {
   tracks?: Track[];
   trackPool?: Record<string, Track[]>;
   preferences?: DNARecommendationPreferences;
+  recentTrackIds?: string[];
+  random?: () => number;
 }): Journey {
-  const { moodFrom, moodTo, activity, duration, trackPool = TRACK_POOL, preferences } = params;
+  const { moodFrom, moodTo, activity, duration, trackPool = TRACK_POOL, preferences,
+    recentTrackIds = [], random = Math.random } = params;
   const totalSeconds = duration * 60;
   const activityConfig = ACTIVITIES.find((item) => item.id === activity)!;
   const catalog = params.tracks?.filter((track) => track.id);
@@ -102,6 +106,8 @@ export function generateJourney(params: {
       preferences.tempoOffset !== 0 ||
       preferences.vocalPreference !== 50);
   let t = 0;
+  const used = new Set<string>();
+  const recent = new Set(recentTrackIds);
 
   const stages: Stage[] = JOURNEY_4_STAGES.map((tpl, i) => {
     const stageSeconds = i === JOURNEY_4_STAGES.length - 1
@@ -110,10 +116,10 @@ export function generateJourney(params: {
     const stageMin = stageSeconds / 60;
     const start = t;
     t += stageSeconds;
-    const baseEnergy = moodFrom.targetEnergy + (moodTo.targetEnergy - moodFrom.targetEnergy) * i / 3;
-    const pool = catalog?.length
-      ? [...(matching?.length ? matching : catalog)].sort((a, b) => Math.abs(a.energy - baseEnergy) - Math.abs(b.energy - baseEnergy))
+    const source = catalog?.length
+      ? (matching?.length ? matching : catalog)
       : trackPool[tpl.pool]?.length ? trackPool[tpl.pool] : Object.values(trackPool).flat();
+    const pool = [...new Map(source.map(track => [selectionKey(track), track])).values()];
     
     // Mỗi giai đoạn chọn từ 1 đến 2 bài hát phù hợp thời lượng
     const trackCount = Math.min(pool.length, Math.max(1, Math.round(stageMin / 10)));
@@ -128,18 +134,19 @@ export function generateJourney(params: {
       160,
       Math.max(40, 60 + targetEnergy * 0.7 + (preferences?.tempoOffset ?? 0))
     );
-    const rankedPool = hasCustomizedPreferences && preferences
-      ? pool
-          .map((track) => ({
-            track,
-            score: preferenceScore(track, targetEnergy, targetTempo, preferences),
-          }))
-          .sort((first, second) => second.score - first.score)
-          .map(({ track }) => track)
-      : pool;
+    const rankedPool = pool.map(track => ({ track,
+      used: Number(used.has(selectionKey(track))),
+      recent: Number(recent.has(selectionKey(track))),
+      score: hasCustomizedPreferences && preferences
+        ? preferenceScore(track, targetEnergy, targetTempo, preferences)
+        : catalog?.length ? -Math.abs(track.energy - targetEnergy) : 0,
+      tie: random(),
+    })).sort((a, b) => a.used - b.used || a.recent - b.recent || b.score - a.score || a.tie - b.tie)
+      .map(({ track }) => track);
 
     const tracks: Track[] = Array.from({ length: trackCount }, (_, idx) => {
       const base = rankedPool[idx % rankedPool.length];
+      used.add(selectionKey(base));
       return {
         ...base,
         mood: i === 0 ? moodFrom.label : moodTo.label,

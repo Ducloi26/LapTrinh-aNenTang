@@ -121,3 +121,92 @@ npm run web
 - [Test lịch sử nghe, play_count và khách](docs/testing/LISTENING_HISTORY_TESTING.md)
 
 Chạy từ thư mục gốc: `npm run web`, `npm test`, `npm run typecheck`, `npm run lint`. Test PostgreSQL: `npm run test:db`. `npm run install:all` cài dependency cho frontend, backend và test database.
+
+## Phân tích đặc tính bài Audius cho Music DNA
+
+Sau khi nhập bài, backend đưa việc phân tích vào hàng đợi chạy nền (mỗi lần một bài).
+Luồng nhạc không chờ phân tích. Backend đọc tối đa 4 MiB từ luồng Audius công khai,
+giải mã tối đa 60 giây bằng FFmpeg, rồi chạy MusiCNN + hai mô hình MTG trên CPU.
+
+- `energy`: độ kích thích (arousal) của mô hình DEAM, quy đổi từ 1–9 sang 0–100.
+- `valence`: dự đoán valence, quy đổi tương tự.
+- `instrumentalness`: xác suất lớp instrumental của mô hình voice/instrumental, quy đổi sang 0–100.
+- Đây là **ước lượng từ đoạn âm thanh**, không phải điểm Spotify hay đánh giá sức khỏe.
+  Kết quả lưu với `is_estimated = true`. Acousticness và các chỉ số chưa phân tích vẫn để trống.
+
+Cài lần đầu trên máy phát triển (Python 3.10/3.11 và FFmpeg phải có sẵn):
+
+```powershell
+cd backend
+npm run setup:audio-analysis
+```
+
+Lệnh tạo môi trường Python riêng trong `backend/.venv-audio-analysis`, tải mô hình chính thức
+và kiểm tra SHA-256. Không thay đổi thư viện Python toàn hệ thống. Mô hình và môi trường này không đưa lên Git.
+Chạy `npm run setup:audio-analysis -- --check` để kiểm tra cấu hình đã sẵn sàng.
+
+Trong Supabase SQL Editor, chạy **`backend/sql/audius-analysis.sql`** một lần.
+Hàm mới chỉ cho backend (`service_role`) thực thi, chỉ điền các ô đặc tính chưa có dữ liệu,
+giữ nguyên BPM và điểm đã được nhập trước đó. Script không thêm bảng hoặc cột.
+Sau đó khởi động lại backend. Bài Audius cũ được xử lý khi phát lại; bài đủ energy/instrumentalness được dùng lại.
+Nếu phân tích thất bại, nhạc tiếp tục phát và các chỉ số chưa biết vẫn trống. Có thể phát lại sau một phút để thử lại.
+Music DNA đang mở được tải lại khi phân tích xong; thanh phát hiển thị tiến độ phân tích.
+
+Các cấu hình tùy chọn trong `backend/.env`:
+
+```env
+AUDIO_ANALYSIS_ENABLED=true
+# Chỉ đặt khi dùng đường dẫn riêng; mặc định tự tìm môi trường Python của dự án và ffmpeg trong PATH.
+# AUDIO_ANALYSIS_PYTHON=
+# FFMPEG_PATH=
+# AUDIO_ANALYSIS_MODELS_DIR=
+```
+
+Nguồn, đầu vào và giới hạn mô hình: [Essentia models](https://essentia.upf.edu/models.html).
+Các trọng số MTG này được cấp phép CC BY-NC-SA 4.0; xem điều khoản nguồn khi triển khai thương mại.
+Kiểm thử liên quan: `node --test backend/modules/music/audio-analysis-service.test.cjs backend/modules/music/audio-analysis-db.test.cjs backend/modules/music/audius-import-route.test.cjs`.
+
+### Thư mục backend của phần nhạc
+
+Các file Audius, phân tích âm thanh và lịch sử nghe được gom vào `backend/modules/music/`.
+File `backend/modules/music/index.js` đăng ký các API; backend chính chỉ gọi module này một lần.
+URL API và cách chạy frontend/backend giữ nguyên.
+
+```text
+backend/
+├── index.js                  # Máy chủ và các API chung
+├── config.js                 # Cấu hình dùng chung
+├── package.json
+└── modules/music/
+    ├── index.js              # Nối riêng nhóm chức năng nhạc
+    ├── audius-search-route.js
+    ├── audius-import-route.js
+    ├── listening-history-route.js
+    ├── audio-analysis-service.js
+    ├── audio-analysis/       # Python, setup, model manifest và model cục bộ
+    ├── *.test.cjs            # Các test cùng chức năng
+    └── verify-audius-playback.cjs
+```
+
+Chạy test từ `backend/`: `npm run test:music`. Test SQL: `npm run test:music:db`, cần các file SQL tương ứng ở `backend/sql/`.
+Setup bộ phân tích vẫn dùng `npm run setup:audio-analysis`; môi trường Python giữ tại `backend/.venv-audio-analysis/`.
+Các model và dữ liệu test âm thanh trong thư mục module được Git bỏ qua; không di chuyển `.env`, `data/`, `node_modules/` hoặc file cấu hình chung vào module.
+
+## Tự thêm bài Audius sau khi phát thành công
+
+Chạy frontend và backend, đăng nhập tài khoản MoodFlow rồi vào **Khám phá → Nghe nhạc Audius**.
+Tìm một bài mới và bấm Phát. Chỉ khi bộ phát báo đang phát, ứng dụng mới gọi API nhập bài có sẵn.
+API lấy metadata từ Audius và upsert nghệ sĩ/bài hát bằng UUID ổn định; không tạo trùng bài hay đặt lại play_count.
+Luồng nhập này không thêm bảng/cột và không lưu thêm MP3 vào kho. Phân tích âm thanh vẫn dùng cấu hình ở phần trên.
+
+- Phát lỗi hoặc chỉ tải bài nhưng chưa phát: không tự nhập.
+- Nhập thành công: cập nhật hàng đợi với ID database, tải lại kho dùng tạo hành trình và danh sách trong Nhạc của tôi.
+- Nghe từ 5 giây rồi đổi/dừng/hết bài: ghi lịch sử như trước. Nếu import còn chờ, giữ lượt trong bộ nhớ cho tới khi nhận ID.
+- Backend/import lỗi: nhạc vẫn phát, hiện lỗi trên thanh nhạc. Bấm **Thử lưu lại** để thử nhập và gửi lịch sử còn chờ; không reload trước khi thử lại.
+- Hai mươi bài vừa phát trong phiên được ưu tiên tránh khi tạo hành trình. Trong mỗi hành trình, tránh trùng giữa các giai đoạn khi pool có đủ bài; các bài đồng hạng được chọn ngẫu nhiên.
+- Giữ xếp hạng theo tùy chỉnh DNA cho các ứng viên cùng mức ưu tiên. Kho quá ít bài vẫn có thể lặp; lịch sử ưu tiên này hiện chưa lưu qua lần khởi động lại.
+
+Test thủ công: chọn bài chưa có trong `tracks`, phát được âm thanh rồi refresh bảng để thấy bài mới.
+Phát lại cùng bài: số bản ghi của bài không tăng. Nghe 3 giây rồi chuyển: không thêm lịch sử;
+nghe 6–10 giây rồi chuyển: một lượt lịch sử và play_count tăng một. Tạo hành trình mới để kiểm tra kho đã cập nhật.
+Kiểm tra này áp dụng khi nghe trong MoodFlow, không theo dõi app/website Audius riêng.

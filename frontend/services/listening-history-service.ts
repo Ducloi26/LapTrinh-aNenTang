@@ -71,14 +71,20 @@ export class ListeningHistoryWriter {
             }
             if (!response.ok || !result.success) throw { code: 'BACKEND_HISTORY', message: result.error || 'Backend từ chối lưu lịch sử.' };
           } else {
-          const { error: writeError } = await supabase.rpc('record_listening_history', {
-            p_playback_id: record.playbackId, p_user_id: record.userId,
-            p_track_id: record.trackId, p_listened_sec: record.listenedSec,
-            p_duration_sec: record.durationSec, p_end_reason: record.endReason,
-            p_played_at: record.playedAt, p_journey_id: record.journeyId ?? null,
-            p_mood_id: record.moodId ?? null, p_stage: record.stage ?? null,
-          }).abortSignal(controller.signal);
-          if (writeError) throw writeError;
+            const args = {
+              p_playback_id: record.playbackId, p_user_id: record.userId,
+              p_track_id: record.trackId, p_listened_sec: record.listenedSec,
+              p_duration_sec: record.durationSec, p_end_reason: record.endReason,
+              p_played_at: record.playedAt, p_journey_id: record.journeyId ?? null,
+              p_mood_id: record.moodId ?? null, p_stage: record.stage ?? null,
+            };
+            let { error: writeError } = await supabase.rpc('record_listening_history_with_context', {
+              ...args, p_activity_id: record.activityId ?? null,
+            }).abortSignal(controller.signal);
+            if (writeError?.code === 'PGRST202') {
+              ({ error: writeError } = await supabase.rpc('record_listening_history', args).abortSignal(controller.signal));
+            }
+            if (writeError) throw writeError;
           }
           this.pending.delete(id);
           saved = true;

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { normalizeActivityId, normalizeMoodId } from './listening-context';
 
 export interface DNAScores {
   energy: number;
@@ -49,6 +50,9 @@ interface ListeningRecord {
   listened_sec?: unknown;
   completed?: unknown;
   played_at?: unknown;
+  mood_id?: unknown;
+  activity_id?: unknown;
+  stage?: unknown;
   tracks?: unknown;
   journeys?: unknown;
 }
@@ -56,12 +60,13 @@ interface ListeningRecord {
 interface TrackRecord {
   artists?: { name?: unknown } | { name?: unknown }[] | null;
   genre?: unknown;
-  primary_mood_id?: unknown;
   track_features?: unknown;
 }
 
 interface JourneyRecord {
   activity?: unknown;
+  mood_from?: unknown;
+  mood_to?: unknown;
 }
 
 interface TrackFeatures {
@@ -111,7 +116,8 @@ function clamp(value: number, min = 0, max = 100): number {
 function toPercent(value: unknown): number | null {
   const parsed = asNumber(value);
   if (parsed === null) return null;
-  return clamp(parsed >= 0 && parsed <= 1 ? parsed * 100 : parsed);
+  // Stored track_features scores are integer percentages: 1 means 1%, not 100%.
+  return clamp(parsed > 0 && parsed < 1 ? parsed * 100 : parsed);
 }
 
 function getFeatures(record: ListeningRecord): TrackFeatures | null {
@@ -193,35 +199,6 @@ const LISTENER_TYPES: Omit<ListenerIdentity, 'artists'>[] = [
   },
 ];
 
-const MOOD_ALIASES: Record<string, string> = {
-  anxious: 'heartbreak_healing',
-  calm: 'calm_unwind',
-  focus: 'deep_focus',
-  energetic: 'energy_boost',
-  dreamy: 'night_serenade',
-  romantic: 'creative_spark',
-  happy: 'euphoric_bliss',
-  sad: 'melancholy_chill',
-};
-
-function normalizeMoodId(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const moodId = value.trim().toLowerCase();
-  const normalized = MOOD_ALIASES[moodId] ?? moodId;
-  return [
-    'deep_focus',
-    'calm_unwind',
-    'energy_boost',
-    'heartbreak_healing',
-    'creative_spark',
-    'melancholy_chill',
-    'euphoric_bliss',
-    'night_serenade',
-  ].includes(normalized)
-    ? normalized
-    : null;
-}
-
 export function classifyListener(
   dna: DNAScores,
   history: ListeningRecord[]
@@ -237,6 +214,8 @@ export function classifyListener(
   let emotionalMoodSeconds = 0;
   let bpmSeconds = 0;
   let bpmWeight = 0;
+  let hasEnergy = false;
+  let hasFocus = false;
   const moodIds = new Set<string>();
   const artistSeconds = new Map<string, number>();
 
@@ -244,7 +223,9 @@ export function classifyListener(
     const seconds = Math.max(0, asNumber(record.listened_sec) ?? 0);
     if (seconds === 0) continue;
 
-    if (getJourney(record)?.activity === 'deep_work') {
+    const journey = getJourney(record);
+    const activity = normalizeActivityId(record.activity_id) ?? normalizeActivityId(journey?.activity);
+    if (activity === 'deep_work') {
       deepWorkSeconds += seconds;
     }
 
@@ -256,7 +237,10 @@ export function classifyListener(
     }
 
     const track = getTrack(record);
-    const moodId = normalizeMoodId(track?.primary_mood_id);
+    // Prefer the user's choice for this listen. Older journey rows can use a known stage.
+    const journeyMood = record.stage === 'acknowledge' ? journey?.mood_from
+      : ['transition', 'elevate', 'transcendence'].includes(String(record.stage)) ? journey?.mood_to : null;
+    const moodId = normalizeMoodId(record.mood_id) ?? normalizeMoodId(journeyMood);
     if (moodId) {
       moodIds.add(moodId);
       if (
@@ -267,8 +251,11 @@ export function classifyListener(
       }
     }
 
-    const bpm = asNumber(getFeatures(record)?.bpm);
-    if (bpm !== null) {
+    const features = getFeatures(record);
+    hasEnergy ||= toPercent(features?.energy) !== null;
+    hasFocus ||= toPercent(features?.instrumentalness) !== null && typeof record.completed === 'boolean';
+    const bpm = asNumber(features?.bpm);
+    if (bpm !== null && bpm > 0) {
       bpmSeconds += bpm * seconds;
       bpmWeight += seconds;
     }
@@ -285,11 +272,11 @@ export function classifyListener(
   const emotionalMoodShare = emotionalMoodSeconds / totalSeconds;
 
   let selectedType: ListenerType | null = null;
-  if (dna.focus > 70 && dna.energy < 40) {
+  if (hasFocus && hasEnergy && dna.focus > 70 && dna.energy < 40) {
     selectedType = 'deep_thinker';
-  } else if (dna.rhythm >= 40 && dna.rhythm <= 65 && deepWorkShare > 0.5) {
+  } else if (bpmWeight > 0 && dna.rhythm >= 40 && dna.rhythm <= 65 && deepWorkShare > 0.5) {
     selectedType = 'flow_seeker';
-  } else if (dna.energy > 70 && averageBpm !== null && averageBpm > 120) {
+  } else if (hasEnergy && dna.energy > 70 && averageBpm !== null && averageBpm > 120) {
     selectedType = 'energy_chaser';
   } else if (lateNightShare > 0.5) {
     selectedType = 'night_dreamer';
@@ -656,7 +643,7 @@ export async function computeDNA(userId: string): Promise<DNAProfile> {
         .from('listening_history')
         .select(
           // Mood metadata is optional on existing tracks schemas.
-          'listened_sec, completed, played_at, tracks!inner(*, track_features(*), artists(name)), journeys(activity)'
+          '*, tracks!inner(*, track_features(*), artists(name)), journeys(activity, mood_from, mood_to)'
         )
         .eq('user_id', userId)
         .gte('played_at', since.toISOString())

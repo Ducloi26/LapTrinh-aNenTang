@@ -333,6 +333,7 @@ export default function MusicDNAPage({
           <RadarChart data={metrics} />
           <Text style={styles.chartHint}>
             Các chỉ số được chuẩn hóa theo thang điểm 0–100.
+            {' '}Đặc tính do máy phân tích là giá trị ước lượng; mức năng lượng được quy đổi từ độ kích thích âm nhạc.
           </Text>
         </View>
 

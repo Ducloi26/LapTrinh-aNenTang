@@ -4,7 +4,7 @@ import { audioSynth } from './audio-service';
 import { configureAudioSession, createAudioEngine } from './audio-engine';
 import { AudioEngine, cancelledLoad, PlaybackProgress } from './audio-engine.types';
 import { resolveTrackSource } from './track-source';
-import { prepareAudiusTrack } from './audius-search-service';
+import { AudiusLibrarySync } from './audius-library-sync';
 import type { ListeningContext, ListeningEndReason, ListeningHistoryTracker } from './listening-history-tracker';
 
 // Bundled stereo loops also work on native, where Web Audio oscillators are unavailable.
@@ -29,6 +29,24 @@ export class PlayerService {
   private errorListeners = new Set<(error: Error) => void>();
   private selectedTrack: Track | null = null;
   private listeningContext: ListeningContext = {};
+  private importedListeners = new Set<(track: Track) => void>();
+  private importStatusListeners = new Set<(error: string | null) => void>();
+  private librarySync = new AudiusLibrarySync((track) => {
+    if (track.audiusSourceId && track.id) this.history?.resolveAudiusTrack(track.audiusSourceId, track.id);
+    this.importedListeners.forEach(listener => listener(track));
+  }, (error) => this.importStatusListeners.forEach(listener => listener(error)));
+
+  onImported(listener: (track: Track) => void) {
+    this.importedListeners.add(listener);
+    return () => { this.importedListeners.delete(listener); };
+  }
+
+  onImportStatus(listener: (error: string | null) => void) {
+    this.importStatusListeners.add(listener);
+    return () => { this.importStatusListeners.delete(listener); };
+  }
+
+  retryImports() { return this.librarySync.retry(); }
 
   constructor(private readonly history?: ListeningHistoryTracker) {}
 
@@ -59,12 +77,8 @@ export class PlayerService {
     this.releaseMusic();
     this.publish({ position: 0, duration: 0, isPlaying: false, isBuffering: true });
     try {
-      if (track.audiusSourceId) {
-        track = await prepareAudiusTrack(track);
-        if (generation !== this.generation) throw cancelledLoad();
-        this.selectedTrack = track;
-      }
-      this.history?.begin(track.id, listeningContext);
+      this.history?.begin(track.id || (track.audiusSourceId ? `audius:${track.audiusSourceId}` : undefined), listeningContext);
+      let importStarted = false;
       const source = resolveTrackSource(track);
       await configureAudioSession();
       if (generation !== this.generation) throw cancelledLoad();
@@ -72,6 +86,10 @@ export class PlayerService {
         onProgress: (progress) => {
           if (generation !== this.generation) return;
           this.history?.update(progress);
+          if (!importStarted && track.audiusSourceId && progress.isPlaying && !progress.isBuffering) {
+            importStarted = true;
+            void this.librarySync.sync(track);
+          }
           this.publish(progress);
           this.syncBinaural(progress.isPlaying);
         },
@@ -100,7 +118,8 @@ export class PlayerService {
   async play() {
     const music = this.music;
     if (!music) throw new Error('Chưa chọn bài hát để phát.');
-    if (!this.history?.active) this.history?.begin(this.selectedTrack?.id, this.listeningContext);
+    if (!this.history?.active) this.history?.begin(this.selectedTrack?.id ||
+      (this.selectedTrack?.audiusSourceId ? `audius:${this.selectedTrack.audiusSourceId}` : undefined), this.listeningContext);
     await music.play();
     if (music !== this.music) throw cancelledLoad();
   }
@@ -158,6 +177,8 @@ export class PlayerService {
     this.progressListeners.clear();
     this.endListeners.clear();
     this.errorListeners.clear();
+    this.importedListeners.clear();
+    this.importStatusListeners.clear();
   }
 
   private publish(progress: PlaybackProgress) {

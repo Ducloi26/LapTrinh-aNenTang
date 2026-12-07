@@ -75,6 +75,8 @@ export default function MoodFlowMain() {
     queue,
     currentIndex,
     queueEndCount,
+    catalogRevision,
+    recentTrackIds,
   } = usePlayer();
   const [dnaPreferences, setDnaPreferences] =
     useState<DNARecommendationPreferences>(DEFAULT_DNA_PREFERENCES);
@@ -238,6 +240,7 @@ export default function MoodFlowMain() {
         setTrackPool(catalog.pools);
         setLibraryTracks(catalog.tracks);
         initializeLibrary(catalog.tracks);
+        setCatalogError(null);
       })
       .catch((reason: unknown) => {
         if (active) {
@@ -255,7 +258,7 @@ export default function MoodFlowMain() {
     return () => {
       active = false;
     };
-  }, [initializeLibrary]);
+  }, [initializeLibrary, catalogRevision]);
 
   const currentMood = moodById(state.moodFrom);
 
@@ -292,6 +295,7 @@ export default function MoodFlowMain() {
         historyContext: {
           journeyId: selected.id ?? null,
           moodId: index === 0 ? selected.moodFrom.id : selected.moodTo.id,
+          activityId: selected.activityId ?? null,
           stage: stage.key,
         },
       })),
@@ -328,7 +332,7 @@ export default function MoodFlowMain() {
           moodFrom: moodById(activeState.moodFrom),
           moodTo: moodById(activeState.moodTo),
           activity: activeState.activity, duration: activeState.duration, tracks, trackPool,
-          preferences: dnaPreferences,
+          preferences: dnaPreferences, recentTrackIds,
         });
         j.saveStatus = catalogError ? 'error' : 'saving';
         j.saveError = catalogError ? `Chưa lưu DB: ${catalogError}` : undefined;
@@ -372,6 +376,7 @@ export default function MoodFlowMain() {
                 historyContext: {
                   journeyId: journey.id ?? null,
                   moodId: index === 0 ? journey.moodFrom.id : journey.moodTo.id,
+                  activityId: journey.activityId ?? null,
                   stage: journeyStage.key,
                 },
               })),
@@ -488,6 +493,7 @@ export default function MoodFlowMain() {
       case 'mymusic':
         return (
           <MyMusicPage
+            tracks={libraryTracks}
             onPlayTrack={handlePlayTrack}
             onSelectJourney={handleSelectJourney}
             onGoToHome={() => setPage("home")}

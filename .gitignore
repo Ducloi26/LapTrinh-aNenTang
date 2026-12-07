@@ -2,6 +2,10 @@
 
 # dependencies
 node_modules/
+backend/.venv-audio-analysis/
+backend/modules/music/audio-analysis/models/
+backend/modules/music/audio-analysis/__pycache__/
+backend/modules/music/audio-analysis/.test-media/
 
 # Expo
 .expo/

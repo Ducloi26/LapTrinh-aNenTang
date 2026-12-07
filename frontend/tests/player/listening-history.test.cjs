@@ -62,6 +62,24 @@ test('natural end and following switch record one row; replay creates a new play
   assert.notEqual(records[0].playbackId,records[2].playbackId);
 });
 
+test('each playback snapshots its selected mood/activity without assigning context to the song', () => {
+  const {tracker,records,progress}=trackerFixture();
+  const context={moodId:'heartbreak_healing',activityId:'meditation'};
+  tracker.begin('same-audius-track',context);
+  context.moodId='deep_focus'; context.activityId='deep_work';
+  progress(0,0);progress(6,6);tracker.finish('changed');
+  tracker.begin('same-audius-track',context);
+  progress(0,7);progress(6,13);tracker.finish('changed');
+  tracker.begin('same-audius-track');
+  progress(0,14);progress(6,20);tracker.finish('ended');
+  assert.equal(records[0].moodId,'heartbreak_healing');
+  assert.equal(records[0].activityId,'meditation');
+  assert.equal(records[1].moodId,'deep_focus');
+  assert.equal(records[1].activityId,'deep_work');
+  assert.equal(records[2].moodId,undefined);
+  assert.equal(records[2].activityId,undefined);
+});
+
 test('guest listening is ignored and switching accounts cannot attribute old listening to a new user', () => {
   const {tracker,records,progress}=trackerFixture();
   tracker.setUser(null); tracker.begin('track'); progress(0,0); progress(10,10);
@@ -70,6 +88,20 @@ test('guest listening is ignored and switching accounts cannot attribute old lis
   assert.equal(records.length,2);
   assert.equal(records[0].userId,'user-a'); assert.equal(records[0].listenedSec,6);
   assert.equal(records[1].userId,'user-b'); assert.equal(records[1].listenedSec,7);
+});
+
+test('Audius history waits for the database ID without losing seconds or duplicating on retry',()=>{
+  const {tracker,records,progress}=trackerFixture();
+  tracker.begin('audius:source',{moodId:'calm_unwind'});progress(0,0);progress(8,8);tracker.finish('changed');
+  assert.equal(records.length,0);
+  tracker.resolveAudiusTrack('source','database-uuid');
+  tracker.resolveAudiusTrack('source','database-uuid');
+  assert.equal(records.length,1);assert.equal(records[0].trackId,'database-uuid');
+  assert.equal(records[0].listenedSec,8);assert.equal(records[0].moodId,'calm_unwind');
+  tracker.begin('audius:source');progress(0,9);progress(3,12);tracker.finish('ended');
+  assert.equal(records.length,1);
+  tracker.begin('audius:source');progress(0,13);progress(5,18);tracker.finish('ended');
+  assert.equal(records.length,2);assert.equal(records[1].trackId,'database-uuid');
 });
 
 function writerFixture() {
@@ -100,6 +132,14 @@ test('pending history is never sent as a different account', async()=>{
   writer.enqueue(record());await writer.flush();assert.equal(calls.length,0);
   setUser('user-a');await writer.flush();assert.equal(calls.length,1);
   assert.equal(calls[0].args.p_user_id,'user-a');
+});
+
+test('Supabase writer forwards optional session context to the authenticated RPC',async()=>{
+  const {writer,calls}=writerFixture();
+  writer.enqueue({...record(),moodId:'melancholy_chill',activityId:'sleep'});await writer.flush();
+  assert.equal(calls[0].name,'record_listening_history_with_context');
+  assert.equal(calls[0].args.p_mood_id,'melancholy_chill');
+  assert.equal(calls[0].args.p_activity_id,'sleep');
 });
 
 test('missing Supabase session reports unsaved history and retries after authentication', async()=>{

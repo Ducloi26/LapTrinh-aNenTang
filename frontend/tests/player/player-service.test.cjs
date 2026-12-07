@@ -46,21 +46,35 @@ function fixture(synthSupported = false, options = {}) {
 const song = (name = 'song') => ({ title: name, artist: 'Test', cover: '', audioUrl: `https://example.test/${name}.mp3` });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-test('Audius history begins with imported database UUID and replay preserves it', async () => {
+test('Audius imports only after real playback and resolves its pending history identity', async () => {
   const ids=[];const id='1243db97-dd2f-5576-a7ad-c847b44ed5d5';
-  const history={active:false,begin(value){ids.push(value);this.active=true;},update(){},finish(){this.active=false;}};
-  const {service}=fixture(true,{history,prepare:async track=>({...track,id})});
-  await service.load({...song(),audiusSourceId:'lvBQl'});await service.play();
-  assert.equal(ids[0],id);service.stop();service.dispose();
+  const resolved=[];let imports=0;
+  const history={active:false,begin(value){ids.push(value);this.active=true;},update(){},finish(){this.active=false;},resolveAudiusTrack(source,value){resolved.push([source,value]);}};
+  const {service}=fixture(true,{history,prepare:async track=>{imports++;return {...track,id};}});
+  await service.load({...song(),audiusSourceId:'lvBQl'});
+  assert.equal(imports,0);await service.play();await tick();
+  assert.equal(ids[0],'audius:lvBQl');assert.deepEqual(resolved,[['lvBQl',id]]);
+  service.pause();await service.play();assert.equal(imports,1);service.stop();service.dispose();
 });
 
-test('stale Audius imports cannot load after a newer track was selected', async () => {
-  let finishImport;const ids=[];
+test('late Audius import updates the library without replacing the newer playing track', async () => {
+  let finishImport;const imported=[];
   const {service,engines}=fixture(true,{prepare:track=>new Promise(resolve=>{finishImport=()=>resolve({...track,id:'old'});}),
-    history:{begin(id){ids.push(id);},update(){},finish(){}}});
-  const old=service.load({...song('old'),audiusSourceId:'old'}).catch(error=>error.name);
-  await service.load({...song('new'),id:'new'});finishImport();assert.equal(await old,'AbortError');
-  assert.equal(engines.length,1);assert.deepEqual(ids,['new']);service.dispose();
+    history:{begin(){},update(){},finish(){},resolveAudiusTrack(){}}});
+  service.onImported(track=>imported.push(track));
+  await service.load({...song('old'),audiusSourceId:'old'});await service.play();
+  await service.load({...song('new'),id:'new'});await service.play();finishImport();await tick();
+  assert.equal(imported[0].id,'old');assert.equal(engines.at(-1).source,song('new').audioUrl);service.dispose();
+});
+
+test('failed audio never imports, and failed catalog writes do not stop playback', async()=>{
+  let imports=0;let fail=true;const errors=[];
+  const {service}=fixture(true,{prepare:async track=>{imports++;if(fail)throw Error('network');return {...track,id:'stored'};}});
+  service.onImportStatus(message=>errors.push(message));
+  await assert.rejects(service.load({...song('bad'),audiusSourceId:'bad'}));assert.equal(imports,0);
+  await service.load({...song(),audiusSourceId:'good'});await service.play();await tick();
+  assert.match(errors.at(-1),/network/);assert.equal(service.hasTrack,true);
+  fail=false;await service.retryImports();assert.equal(errors.at(-1),null);assert.equal(imports,2);service.dispose();
 });
 
 test('web playback uses the synth for Energy and Meditation, syncs volume and lifecycle without WAV layers', async () => {

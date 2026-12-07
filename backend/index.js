@@ -428,13 +428,10 @@ app.get('/api/activities', async (req, res) => {
  */
 app.get('/api/tracks', journeyHandlers.tracks);
 
-const audiusApiUrl = config.AUDIUS_API_URL || config.URL_audius || 'https://api.audius.co/v1';
-require('./audius-search-route')(app, { apiKey: config.AUDIUS_API_KEY, apiUrl: audiusApiUrl, siteUrl: config.AUDIUS_SITE_URL });
-require('./audius-import-route')(app, { admin: serverDatabase, requireActor: async (req) => {
-  const actor = await serverAuth.authenticate(/^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1]);
+require('./modules/music')(app, { admin: serverDatabase, config, requireActor: async (req) => {
+  const actor = req.actor || await serverAuth.authenticate(/^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1]);
   return actor.user;
-}, apiKey: config.AUDIUS_API_KEY, apiUrl: audiusApiUrl });
-require('./listening-history-route')(app, { admin: serverDatabase, requireActor: (req) => req.actor.user });
+} });
 
 /**
  * [GET] /api/music-dna/:userId/listening-history
@@ -460,7 +457,7 @@ app.get('/api/music-dna/:userId/listening-history', async (req, res) => {
       const { data, error } = await serverDatabase
         .from('listening_history')
         // Read existing track fields without requiring optional mood metadata.
-        .select('listened_sec, completed, played_at, tracks!inner(*, track_features(*), artists(name)), journeys(activity)')
+        .select('*, tracks!inner(*, track_features(*), artists(name)), journeys(activity, mood_from, mood_to)')
         .eq('user_id', decoded.id)
         .gte('played_at', since.toISOString())
         .gt('listened_sec', 0)
