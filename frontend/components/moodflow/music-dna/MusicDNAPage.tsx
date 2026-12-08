@@ -136,7 +136,7 @@ export default function MusicDNAPage({
       .then((result) => {
         if (!active) return;
         setProfile(result);
-        if (!userId || userId === 'guest') return;
+        if (!userId || userId === 'guest' || !result.hasHistory) return;
 
         setListenerTypeStatus('Đang lưu hồ sơ định danh...');
         saveListenerType(userId, result.listenerIdentity?.type ?? null)
@@ -265,8 +265,8 @@ export default function MusicDNAPage({
         <View style={styles.notice}>
           <Text style={styles.noticeIcon}>ⓘ</Text>
           <Text style={styles.noticeText}>
-            Nghe thêm để MoodFlow hiểu bạn hơn. Bản đồ đang hiển thị DNA mặc
-            định; chỉ số sẽ được tính từ các bài đã nghe trong 30 ngày gần nhất.
+            Chưa có lượt nghe trong 30 ngày gần nhất. Nghe một bài ít nhất 5 giây rồi đổi bài hoặc bấm Dừng để lưu lượt nghe.
+            {' '}Bản đồ đang hiển thị chỉ số mặc định.
           </Text>
         </View>
       ) : (

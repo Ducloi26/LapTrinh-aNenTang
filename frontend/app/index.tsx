@@ -14,6 +14,8 @@ import React, {
   useState,
 } from "react";
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,6 +24,7 @@ import {
   ActivityIndicator,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Shared Layout Components
 import BottomPlayer from "@/components/moodflow/player/BottomPlayer";
@@ -98,6 +101,7 @@ export default function MoodFlowMain() {
   const userName = user?.displayName || 'Người nghe';
   const userId = user?.id || 'guest';
   const userRole = user?.role || 'user';
+  const playbackOwner = localPreview ? 'preview' : authed && user ? `account:${user.id}` : null;
 
   const refreshSession = React.useCallback(async () => {
     const version = ++sessionVersion.current;
@@ -164,9 +168,15 @@ export default function MoodFlowMain() {
 
   // App Navigation & Responsive
   const [page, setPage] = useState("home");
+  const mainScroll = useRef<ScrollView>(null);
   const [collapsed, setCollapsed] = useState(false);
   const { width } = useWindowDimensions();
   const isDesktop = width >= 900;
+  const { bottom: bottomInset } = useSafeAreaInsets();
+
+  useEffect(() => {
+    mainScroll.current?.scrollTo({ y: 0, animated: false });
+  }, [page]);
 
   // Modals & Assistant
   const [aiOpen, setAiOpen] = useState(false);
@@ -243,7 +253,6 @@ export default function MoodFlowMain() {
         if (!active) return;
         setTrackPool(catalog.pools);
         setLibraryTracks(catalog.tracks);
-        initializeLibrary(catalog.tracks);
         setCatalogError(null);
       })
       .catch((reason: unknown) => {
@@ -262,7 +271,10 @@ export default function MoodFlowMain() {
     return () => {
       active = false;
     };
-  }, [initializeLibrary, catalogRevision]);
+  }, [catalogRevision]);
+
+  useEffect(() => initializeLibrary(libraryTracks, playbackOwner),
+    [initializeLibrary, libraryTracks, playbackOwner]);
 
   const currentMood = moodById(state.moodFrom);
 
@@ -579,7 +591,6 @@ export default function MoodFlowMain() {
       selectionEdited.current = false;
       setState({ ...DEFAULT_JOURNEY_DEFAULTS });
       setJourney(null);
-      initializeLibrary(libraryTracks, true);
       setPage('home');
       setAiOpen(false);
       setNowPlayingModal(false);
@@ -623,7 +634,7 @@ export default function MoodFlowMain() {
   }
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {/* Dynamic Ambient Background Glow shifting with Mood */}
       <AmbientGlow currentMood={currentMood} />
 
@@ -643,11 +654,10 @@ export default function MoodFlowMain() {
         )}
 
         <ScrollView
+          ref={mainScroll}
           style={styles.mainScroll}
-          contentContainerStyle={[
-            styles.mainScrollContent,
-            { paddingBottom: isDesktop ? 160 : 220 },
-          ]}
+          contentContainerStyle={[styles.mainScrollContent, !isDesktop && styles.mainScrollContentCompact]}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {localPreview ? (
@@ -686,7 +696,6 @@ export default function MoodFlowMain() {
                     .then((catalog) => {
                       setTrackPool(catalog.pools);
                       setLibraryTracks(catalog.tracks);
-                      initializeLibrary(catalog.tracks);
                       setJourney(null);
                     })
                     .catch((reason: unknown) =>
@@ -705,32 +714,29 @@ export default function MoodFlowMain() {
           )}
           {renderPage()}
         </ScrollView>
+
+        <AIAssistantModal
+          open={aiOpen}
+          ready={aiReady}
+          setOpen={setAiOpen}
+          applyFromAI={applyFromAI}
+          currentMood={currentMood}
+        />
       </View>
 
-      {/* Mobile Navigation Bar */}
-      {!isDesktop && (
-        <MobileNav page={page} setPage={setPage}
-          items={localPreview ? previewNavItems : undefined}
-          onLogout={localPreview ? undefined : handleLogout} />
-      )}
-
-      {/* Floating AI Assistant Button & Popover */}
-      <AIAssistantModal
-        open={aiOpen}
-        ready={aiReady}
-        setOpen={setAiOpen}
-        applyFromAI={applyFromAI}
-        currentMood={currentMood}
-      />
-
-      {/* Persistent Bottom Music Player */}
-      <BottomPlayer
-        bottomOffset={isDesktop ? 0 : 60}
-        onOpenNowPlaying={() => setNowPlayingModal(true)}
-        onNext={handleNextTrack}
-        onPrev={previousTrack}
-        onFinishJourney={localPreview ? undefined : () => setFeedbackModalOpen(true)}
-      />
+      <View style={[styles.dock, { paddingBottom: bottomInset }]}>
+        <BottomPlayer
+          onOpenNowPlaying={() => setNowPlayingModal(true)}
+          onNext={handleNextTrack}
+          onPrev={previousTrack}
+          onFinishJourney={localPreview ? undefined : () => setFeedbackModalOpen(true)}
+        />
+        {!isDesktop && (
+          <MobileNav page={page} setPage={setPage}
+            items={localPreview ? previewNavItems : undefined}
+            onLogout={localPreview ? undefined : handleLogout} />
+        )}
+      </View>
 
       {/* Full-Screen Now Playing Experience Modal */}
       {nowPlayingModal && (
@@ -764,7 +770,7 @@ export default function MoodFlowMain() {
           }}
         />
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -786,7 +792,12 @@ const styles = StyleSheet.create({
   },
   body: {
     flex: 1,
+    minHeight: 0,
     flexDirection: "row",
+  },
+  dock: {
+    flexShrink: 0,
+    backgroundColor: COLORS.surface,
   },
   mainScroll: {
     flex: 1,
@@ -795,6 +806,10 @@ const styles = StyleSheet.create({
   mainScrollContent: {
     paddingHorizontal: 24,
     paddingTop: 20,
+    paddingBottom: 72,
+  },
+  mainScrollContentCompact: {
+    paddingHorizontal: 12,
   },
   topLogoutBtn: {
     flexDirection: "row",

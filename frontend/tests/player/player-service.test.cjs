@@ -46,6 +46,15 @@ function fixture(synthSupported = false, options = {}) {
 const song = (name = 'song') => ({ title: name, artist: 'Test', cover: '', audioUrl: `https://example.test/${name}.mp3` });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+test('restores the saved position after loading and does not skip to the end of a replaced track', async () => {
+  const { service, engines } = fixture();
+  await service.load(song(), {}, 7);
+  assert.deepEqual(engines[0].seeks, [7]);
+  assert.equal(engines[0].plays, 0);
+  await service.load(song('replacement'), {}, 99);
+  assert.deepEqual(engines[1].seeks, []);
+});
+
 test('Audius imports only after real playback and resolves its pending history identity', async () => {
   const ids=[];const id='1243db97-dd2f-5576-a7ad-c847b44ed5d5';
   const resolved=[];let imports=0;

@@ -69,7 +69,7 @@ export class PlayerService {
   }
   get hasTrack() { return this.music !== null; }
 
-  async load(track: Track, listeningContext: ListeningContext = {}) {
+  async load(track: Track, listeningContext: ListeningContext = {}, startPosition = 0) {
     this.finishHistory('changed');
     this.selectedTrack = track;
     this.listeningContext = listeningContext;
@@ -105,6 +105,10 @@ export class PlayerService {
       music.setVolume(this.volume);
       await music.load();
       if (generation !== this.generation) throw cancelledLoad();
+      if (startPosition > 0 && startPosition < this.progress.duration) {
+        await music.seek(startPosition);
+        if (generation !== this.generation) throw cancelledLoad();
+      }
     } catch (error) {
       if (generation === this.generation) {
         this.finishHistory('error');

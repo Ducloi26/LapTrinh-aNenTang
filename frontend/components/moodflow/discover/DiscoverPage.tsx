@@ -13,6 +13,7 @@ import {
 import { ActivityId, ACTIVITIES, COLORS, MOODS, MoodId, Track } from '@/constants/moodflow';
 import SectionTitle from '@/components/moodflow/shared/SectionTitle';
 import DiscoverCard from '@/components/moodflow/discover/DiscoverCard';
+import AudiusSearch from '@/components/moodflow/discover/AudiusSearch';
 import CatalogPlayback, { CatalogPlaybackSource } from './CatalogPlayback';
 import Icon from '@/components/moodflow/shared/Icon';
 import {
@@ -56,6 +57,7 @@ export default function DiscoverPage({
   const { pause } = usePlayer();
   const [journeys, setJourneys] = React.useState<DiscoverJourney[]>([]);
   const [genreId, setGenreId] = React.useState('all');
+  const [showAudius, setShowAudius] = React.useState(false);
   const [catalogPage, setCatalogPage] = React.useState(0);
   const [catalogEmbeds, setCatalogEmbeds] = React.useState<CatalogEmbed[]>([]);
   const [catalogSearch, setCatalogSearch] = React.useState('');
@@ -192,7 +194,13 @@ export default function DiscoverPage({
         subtitle="Nghe nhạc theo thể loại và khám phá hành trình công khai."
       />
 
-      <Text accessibilityRole="header" style={styles.catalogTitle}>Kho nhạc</Text>
+      <View style={styles.catalogHeader}>
+        <Text accessibilityRole="header" style={styles.catalogTitle}>Kho nhạc</Text>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAudius }}
+          onPress={() => setShowAudius(open => !open)} style={styles.chip}>
+          <Text style={styles.catalogSource}>{showAudius ? 'Ẩn tìm kiếm Audius' : 'Tìm trên Audius'}</Text>
+        </Pressable>
+      </View>
       <View style={styles.genreFilters}>
         <Text style={styles.genreTitle}>Nhóm nhạc</Text>
         <View style={styles.wrapChips}>
@@ -202,6 +210,7 @@ export default function DiscoverPage({
         </View>
         {currentGenre && <Text style={styles.stateText}>({currentGenre.description})</Text>}
       </View>
+      {showAudius && <AudiusSearch genreId={genreId} />}
       <View style={styles.catalog}>
         <View style={styles.searchBox}>
           <Icon name="search" size={18} color={COLORS.muted} />
@@ -226,7 +235,7 @@ export default function DiscoverPage({
         {!catalogLoading && filteredTracks.length === 0 && <Text style={styles.stateText}>Không tìm thấy bài phù hợp.</Text>}
         {pageCount > 1 && <View style={styles.catalogPaging}>
           <Text style={styles.stateText}>Trang {page + 1} / {pageCount}</Text>
-          <View style={styles.wrapChips}>
+          <View style={[styles.wrapChips, styles.pageButtons]}>
             {[
               { label: 'Trang đầu', to: 0 },
               { label: 'Trang trước', to: Math.max(0, page - 1) },
@@ -423,6 +432,7 @@ const styles = StyleSheet.create({
   },
   wrapChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   genreFilters: { gap: 10, marginVertical: 16 },
+  catalogHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   catalogTitle: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
   genreTitle: { color: COLORS.text, fontSize: 14, fontWeight: '700' },
   catalog: { gap: 10, padding: 16, marginBottom: 24, borderRadius: 14, backgroundColor: COLORS.surface2 },
@@ -432,6 +442,7 @@ const styles = StyleSheet.create({
   catalogDetail: { color: COLORS.muted, fontSize: 13 },
   catalogSource: { color: COLORS.ok, fontSize: 12 },
   catalogPaging: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  pageButtons: { minWidth: 0, maxWidth: '100%', flexShrink: 1 },
   catalogPageDisabled: { opacity: 0.45 },
   chip: {
     borderWidth: 1,

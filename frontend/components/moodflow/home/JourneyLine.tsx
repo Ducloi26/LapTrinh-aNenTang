@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, Mood } from '@/constants/moodflow';
@@ -9,6 +9,8 @@ interface JourneyLineProps {
 }
 
 export default function JourneyLine({ from, to }: JourneyLineProps) {
+  const [cardWidth, setCardWidth] = useState(0);
+  const compact = cardWidth > 0 && cardWidth < 500;
   const fromEnergy = from.targetEnergy ?? 40;
   const toEnergy = to.targetEnergy ?? 70;
 
@@ -144,10 +146,18 @@ export default function JourneyLine({ from, to }: JourneyLineProps) {
     );
   };
 
+  const curve = (
+    <View style={[styles.curveArea, compact && styles.curveAreaCompact]}>
+      <Text style={styles.curveHeader}>ĐƯỜNG CONG CHUYỂN TIẾP NĂNG LƯỢNG 4 GIAI ĐOẠN</Text>
+      {renderSvgCurve()}
+    </View>
+  );
+
   return (
-    <View style={styles.rootCard}>
+    <View style={[styles.rootCard, compact && styles.rootCardCompact]}
+      onLayout={({ nativeEvent }) => setCardWidth(nativeEvent.layout.width)}>
       {/* Cột tâm trạng xuất phát */}
-      <View style={styles.moodCol}>
+      <View style={[styles.moodCol, compact && styles.moodColCompact]}>
         <View style={[styles.emojiWrap, { borderColor: from.colors[0] }]}>
           <Text style={styles.emoji}>{from.emoji}</Text>
         </View>
@@ -155,20 +165,17 @@ export default function JourneyLine({ from, to }: JourneyLineProps) {
         <Text style={styles.moodEnergyBadge}>Khởi đầu {fromEnergy}%</Text>
       </View>
 
-      {/* Vùng biểu đồ đường cong ở giữa */}
-      <View style={styles.curveArea}>
-        <Text style={styles.curveHeader}>ĐƯỜNG CONG CHUYỂN TIẾP NĂNG LƯỢNG 4 GIAI ĐOẠN</Text>
-        {renderSvgCurve()}
-      </View>
+      {!compact && curve}
 
       {/* Cột tâm trạng mục tiêu */}
-      <View style={styles.moodCol}>
+      <View style={[styles.moodCol, compact && styles.moodColCompact]}>
         <View style={[styles.emojiWrap, { borderColor: to.colors[to.colors.length - 1] }]}>
           <Text style={styles.emoji}>{to.emoji}</Text>
         </View>
         <Text style={styles.moodTitle} numberOfLines={1}>{to.label}</Text>
         <Text style={[styles.moodEnergyBadge, styles.targetBadge]}>Mục tiêu {toEnergy}%</Text>
       </View>
+      {compact && curve}
     </View>
   );
 }
@@ -185,10 +192,17 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     gap: 12,
   },
+  rootCardCompact: {
+    flexWrap: 'wrap',
+  },
   moodCol: {
     alignItems: 'center',
     width: 95,
     gap: 6,
+  },
+  moodColCompact: {
+    flex: 1,
+    minWidth: 0,
   },
   emojiWrap: {
     width: 52,
@@ -223,8 +237,13 @@ const styles = StyleSheet.create({
   },
   curveArea: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  curveAreaCompact: {
+    flex: 0,
+    width: '100%',
   },
   curveHeader: {
     fontSize: 10,
@@ -242,10 +261,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     width: '100%',
-    paddingHorizontal: 14,
+    gap: 4,
     marginTop: 4,
   },
   stageLabelCol: {
+    flex: 1,
+    minWidth: 0,
     alignItems: 'center',
   },
   stageIndexText: {
@@ -257,6 +278,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.text,
     fontWeight: '600',
+    textAlign: 'center',
   },
   stageEnergyText: {
     fontSize: 9.5,

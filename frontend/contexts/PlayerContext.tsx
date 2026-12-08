@@ -10,7 +10,8 @@ import { getBackendSession } from '@/services/backend-session';
 import { bindListeningAccount } from '@/services/listening-account';
 import { watchAudiusAnalysis, AudiusAnalysisStatus } from '@/services/audius-analysis-service';
 import { rememberTrack, selectionKey } from '@/services/track-selection';
-import { AppState } from 'react-native';
+import { PlaybackResume, PlaybackResumeStore } from '@/services/playback-resume';
+import { AppState, Platform } from 'react-native';
 import { ensureGuestSession, guestSessionErrorMessage } from '@/services/guest-session';
 
 export interface PlayerStageInfo {
@@ -52,7 +53,7 @@ interface PlayerContextValue {
   playTrack: (track: Track, stageInfo?: PlayerStageInfo | null, queue?: PlayerQueueEntry[], queueIndex?: number) => void;
   previousTrack: () => void;
   nextTrack: () => void;
-  initializeLibrary: (tracks: Track[], replaceQueue?: boolean) => void;
+  initializeLibrary: (tracks: Track[], playbackOwner: string | null) => (() => void) | undefined;
   historyError: string | null;
   historyEnabled: boolean;
   historyRevision: number;
@@ -72,6 +73,7 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
   const [writer] = useState(() => new ListeningHistoryWriter());
   const [service] = useState(() => new PlayerService(localPreview
     ? undefined : new ListeningHistoryTracker((record) => writer.enqueue(record))));
+  const [resumeStore] = useState(() => new PlaybackResumeStore());
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [catalogRevision, setCatalogRevision] = useState(0);
@@ -93,6 +95,8 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
   const indexRef = useRef(0);
   const wantsPlay = useRef(false);
   const request = useRef(0);
+  const idleRequest = useRef(0);
+  const restored = useRef<PlaybackResume | null>(null);
   const pendingLoad = useRef<Promise<void> | null>(null);
   const mounted = useRef(true);
   const wasPlaying = useRef(false);
@@ -109,6 +113,9 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
     if (backendUser) { service.setHistoryUser(backendUser); setHistoryEnabled(true); }
     const entry = queueRef.current[index];
     if (!entry) return;
+    resumeStore.flush();
+    const resume = restored.current?.trackId === entry.track.id ? restored.current : null;
+    restored.current = resume;
     const version = ++request.current;
     indexRef.current = index;
     wantsPlay.current = autoPlay;
@@ -118,11 +125,12 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
     setAnalysisStatus(null);
     // Preview playback can use a public stream without importing it into the catalog.
     const track = localPreview ? { ...entry.track, audiusSourceId: undefined } : entry.track;
-    const loading = service.load(track, entry.historyContext);
+    const loading = service.load(track, entry.historyContext, resume?.position);
     pendingLoad.current = loading;
     try {
       await loading;
       if (version !== request.current || !mounted.current) return;
+      restored.current = null;
       setAnalysisSourceId(!localPreview && entry.track.id ? entry.track.audiusSourceId ?? null : null);
       if (wantsPlay.current) {
         await service.play();
@@ -133,7 +141,7 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
     } finally {
       if (pendingLoad.current === loading) pendingLoad.current = null;
     }
-  }, [localPreview, reportError, service]);
+  }, [localPreview, reportError, resumeStore, service]);
 
   useEffect(() => {
     if (!analysisSourceId) return;
@@ -175,19 +183,32 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
     }, () => writer.flush());
     const appStateListener = AppState.addEventListener('change', (next) => {
       if (!localPreview && next === 'active') void writer.flush();
+      if (next !== 'active') resumeStore.flush();
     });
+    const flushResume = () => resumeStore.flush();
+    const hasPageEvents = Platform.OS === 'web' && typeof window !== 'undefined';
+    if (hasPageEvents) window.addEventListener('pagehide', flushResume);
     const offProgress = service.onProgress((progress) => {
+      const track = queueRef.current[indexRef.current]?.track;
+      if (track?.id && !progress.isBuffering && (progress.isPlaying
+        || (!pendingLoad.current && resumeStore.hasTrack(track.id)))) {
+        resumeStore.capture(track.id, progress.position, progress.duration);
+      }
       if (progress.isPlaying && !progress.isBuffering) {
-        const track = queueRef.current[indexRef.current]?.track;
         if (track) setRecentTrackIds(recent => recent[0] === selectionKey(track)
           ? recent : rememberTrack(recent, track));
       }
-      if (wasPlaying.current && !progress.isPlaying && !progress.isBuffering) wantsPlay.current = false;
+      if (wasPlaying.current && !progress.isPlaying && !progress.isBuffering) {
+        wantsPlay.current = false;
+        resumeStore.flush();
+      }
       wasPlaying.current = progress.isPlaying;
       setStatus(progress);
     });
     const offError = service.onError(reportError);
     const offEnd = service.onEnd(() => {
+      const ended = queueRef.current[indexRef.current]?.track.id;
+      if (ended) resumeStore.finish(ended);
       const next = indexRef.current + 1;
       if (next < queueRef.current.length) void loadEntry(next, true);
       else {
@@ -197,6 +218,8 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
       }
     });
     return () => {
+      flushResume();
+      if (hasPageEvents) window.removeEventListener('pagehide', flushResume);
       mounted.current = false;
       // Invalidate outstanding async playback operations; this ref is a version counter.
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -210,7 +233,7 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
       appStateListener.remove();
       service.dispose();
     };
-  }, [loadEntry, localPreview, reportError, service, writer]);
+  }, [loadEntry, localPreview, reportError, resumeStore, service, writer]);
 
   const play = useCallback(async () => {
     const backendUser = !localPreview && getBackendSession()?.userId;
@@ -240,7 +263,8 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
   const pause = useCallback(() => {
     wantsPlay.current = false;
     service.pause();
-  }, [service]);
+    resumeStore.flush();
+  }, [resumeStore, service]);
 
   const togglePlay = useCallback(() => {
     if (wantsPlay.current || status.isPlaying) pause();
@@ -248,16 +272,18 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
   }, [pause, play, status.isPlaying]);
 
   const stop = useCallback(async () => {
+    resumeStore.flush();
     ++request.current;
     wantsPlay.current = false;
     pendingLoad.current = null;
+    restored.current = null;
     service.stop();
     setError(null);
     if (!localPreview) {
       await service.retryImports();
       await writer.flush();
     }
-  }, [localPreview, service, writer]);
+  }, [localPreview, resumeStore, service, writer]);
 
   const retryHistory = useCallback(async () => {
     if (!localPreview) {
@@ -297,11 +323,20 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
   }, [service]);
 
   const seekTo = useCallback((seconds: number) => {
+    const resume = restored.current;
+    if (resume && !pendingLoad.current && !service.hasTrack && Number.isFinite(seconds)) {
+      const position = Math.max(0, Math.min(seconds, Math.ceil(resume.duration) - 1));
+      restored.current = { ...resume, position };
+      setStatus(current => ({ ...current, position }));
+      resumeStore.capture(resume.trackId, position, resume.duration);
+      resumeStore.flush();
+      return;
+    }
     const version = request.current;
     void service.seek(seconds).catch((reason) => {
       if (version === request.current) reportError(reason);
     });
-  }, [reportError, service]);
+  }, [reportError, resumeStore, service]);
 
   const nextTrack = useCallback(() => {
     if (queueRef.current.length) void loadEntry((indexRef.current + 1) % queueRef.current.length, wantsPlay.current);
@@ -320,14 +355,41 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
     void loadEntry(Math.max(0, Math.min(nextQueue.length - 1, index)), true);
   }, [loadEntry]);
 
-  const initializeLibrary = useCallback((tracks: Track[], replaceQueue = false) => {
-    if (!replaceQueue && (!tracks.length || request.current > 0)) return;
-    const entries = tracks.map((track) => ({ track, stageInfo: { index: 0, total: 1, title: 'Thư viện' } }));
-    queueRef.current = entries;
-    indexRef.current = 0;
-    setQueue(entries);
-    setCurrentIndex(0);
-  }, []);
+  const initializeLibrary = useCallback((tracks: Track[], playbackOwner: string | null) => {
+    if (resumeStore.setOwner(playbackOwner)) {
+      idleRequest.current = ++request.current;
+      wantsPlay.current = false;
+      pendingLoad.current = null;
+      restored.current = null;
+      queueRef.current = [];
+      indexRef.current = 0;
+      service.stop();
+      setQueue([]);
+      setCurrentIndex(0);
+      setRecentTrackIds([]);
+      setError(null);
+      setAnalysisSourceId(null);
+      setAnalysisStatus(null);
+    }
+    if (!playbackOwner || !tracks.length || request.current !== idleRequest.current) return;
+    let active = true;
+    const version = request.current;
+    void resumeStore.read().then((resume) => {
+      if (!active || request.current !== version) return;
+      const index = resume ? tracks.findIndex(track => track.id === resume.trackId) : -1;
+      restored.current = index >= 0 ? resume : null;
+      if (restored.current) {
+        const { position, duration } = restored.current;
+        setStatus({ position, duration, isPlaying: false, isBuffering: false });
+      }
+      const entries = tracks.map((track) => ({ track, stageInfo: { index: 0, total: 1, title: 'Thư viện' } }));
+      queueRef.current = entries;
+      indexRef.current = Math.max(0, index);
+      setQueue(entries);
+      setCurrentIndex(indexRef.current);
+    });
+    return () => { active = false; };
+  }, [resumeStore, service]);
 
   const value = useMemo<PlayerContextValue>(() => ({
     localPreview, queue, currentIndex, ...status,

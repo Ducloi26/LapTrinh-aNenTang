@@ -120,7 +120,7 @@ export default function NowPlayingModal({
             <Icon name="sparkles" size={18} color="#67E8F9" />
             <Text style={styles.headerLabel}>NOW PLAYING EXPERIENCE</Text>
           </View>
-          <Pressable onPress={onClose} style={styles.closeBtn}>
+          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Đóng trình phát" style={styles.closeBtn}>
             <Icon name="close" size={16} color="#FFF" />
           </Pressable>
         </View>

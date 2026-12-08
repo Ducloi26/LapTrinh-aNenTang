@@ -109,14 +109,14 @@ export default function SessionFeedbackModal({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.modalCard}>
           {/* Header */}
           <View style={styles.headerRow}>
             <View style={styles.headerTitleWrap}>
               <Text style={styles.headerIcon}>🧘</Text>
-              <View>
+              <View style={styles.headerCopy}>
                 <Text style={styles.headerTitle}>Đánh giá Phiên Trị liệu</Text>
                 <Text style={styles.headerSubtitle}>
                   Khảo sát cảm xúc giúp tối ưu hóa thuật toán âm nhạc cho bạn
@@ -129,7 +129,7 @@ export default function SessionFeedbackModal({
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 520 }}>
+          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
             {/* Journey Meta Badge */}
             {journey && (
               <View style={styles.journeyBadge}>
@@ -263,6 +263,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 580,
+    maxHeight: '100%',
     backgroundColor: COLORS.surface,
     borderRadius: 24,
     borderWidth: 1,
@@ -277,6 +278,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: 8,
     marginBottom: 16,
     paddingBottom: 14,
     borderBottomWidth: 1,
@@ -287,6 +289,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     flex: 1,
+    minWidth: 0,
+  },
+  headerCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  body: {
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 0,
+    maxHeight: 520,
   },
   headerIcon: {
     fontSize: 28,
@@ -436,6 +449,7 @@ const styles = StyleSheet.create({
   },
   footerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
     alignItems: 'center',
     gap: 12,

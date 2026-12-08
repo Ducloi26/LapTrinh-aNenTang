@@ -15,7 +15,6 @@ import Icon from '@/components/moodflow/shared/Icon';
 import SoundWave from '@/components/moodflow/player/SoundWave';
 
 interface BottomPlayerProps {
-  bottomOffset: number;
   onOpenNowPlaying: () => void;
   onNext?: () => void;
   onPrev?: () => void;
@@ -28,7 +27,6 @@ function formatTime(seconds: number) {
 }
 
 export default function BottomPlayer({
-  bottomOffset,
   onOpenNowPlaying,
   onNext,
   onPrev,
@@ -112,8 +110,63 @@ export default function BottomPlayer({
     ? Math.min(100, (elapsedSeconds / durationSeconds) * 100)
     : 0;
 
+  const playbackControls = (
+    <View style={isMobile ? styles.centerSectionCompact : styles.centerSection}>
+      <View style={[styles.controlRow, isMobile && styles.controlRowCompact]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={elapsedSeconds > 3 ? 'Quay lại đầu bài' : 'Bài trước'}
+          onPress={onPrev || previousTrack}
+          style={styles.iconBtn}
+        >
+          <Icon name="skipback" size={16} color={COLORS.muted} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isBuffering ? 'Đang tải nhạc, bấm để tạm dừng' : playing ? 'Tạm dừng' : 'Phát nhạc'}
+          onPress={togglePlay}
+          style={styles.playBtn}
+        >
+          <Icon
+            name={playing ? 'pause' : 'play'}
+            size={15}
+            color="#0A0D16"
+          />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Bài tiếp theo"
+          onPress={onNext || nextTrack}
+          style={styles.iconBtn}
+        >
+          <Icon name="skipforward" size={16} color={COLORS.muted} />
+        </Pressable>
+        {!isMobile && <SoundWave playing={playing} />}
+      </View>
+      <View style={[styles.progressRow, isMobile && styles.progressRowCompact]}>
+        <Text style={styles.timeText}>{formatTime(elapsedSeconds)}</Text>
+        <Pressable
+          accessibilityRole="adjustable"
+          accessibilityLabel="Tiến trình phát"
+          accessibilityValue={{
+            min: 0,
+            max: durationSeconds,
+            now: Math.min(elapsedSeconds, durationSeconds),
+          }}
+          ref={progressRef}
+          onLayout={handleProgressLayout}
+          onPress={handleProgressPress}
+          style={styles.progressTrack}
+        >
+          <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
+        </Pressable>
+        <Text style={styles.timeText}>{formatTime(durationSeconds)}</Text>
+      </View>
+    </View>
+  );
+
   return (
-    <View style={[styles.footer, { bottom: bottomOffset }]}>
+    <View style={[styles.footer, isMobile && styles.footerCompact]}>
       <View style={styles.mainRow}>
         <Pressable
           accessibilityRole="button"
@@ -147,60 +200,9 @@ export default function BottomPlayer({
           </View>
         </Pressable>
 
-        <View style={styles.centerSection}>
-          <View style={styles.controlRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={elapsedSeconds > 3 ? 'Quay lại đầu bài' : 'Bài trước'}
-              onPress={onPrev || previousTrack}
-              style={styles.iconBtn}
-            >
-              <Icon name="skipback" size={16} color={COLORS.muted} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isBuffering ? 'Đang tải nhạc, bấm để tạm dừng' : playing ? 'Tạm dừng' : 'Phát nhạc'}
-              onPress={togglePlay}
-              style={styles.playBtn}
-            >
-              <Icon
-                name={playing ? 'pause' : 'play'}
-                size={15}
-                color="#0A0D16"
-              />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Bài tiếp theo"
-              onPress={onNext || nextTrack}
-              style={styles.iconBtn}
-            >
-              <Icon name="skipforward" size={16} color={COLORS.muted} />
-            </Pressable>
-            <SoundWave playing={playing} />
-          </View>
-          <View style={styles.progressRow}>
-            <Text style={styles.timeText}>{formatTime(elapsedSeconds)}</Text>
-            <Pressable
-              accessibilityRole="adjustable"
-              accessibilityLabel="Tiến trình phát"
-              accessibilityValue={{
-                min: 0,
-                max: durationSeconds,
-                now: Math.min(elapsedSeconds, durationSeconds),
-              }}
-              ref={progressRef}
-              onLayout={handleProgressLayout}
-              onPress={handleProgressPress}
-              style={styles.progressTrack}
-            >
-              <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
-            </Pressable>
-            <Text style={styles.timeText}>{formatTime(durationSeconds)}</Text>
-          </View>
-        </View>
+        {!isMobile && playbackControls}
 
-        <View style={styles.rightSection}>
+        <View style={[styles.rightSection, isMobile ? styles.rightSectionCompact : styles.rightSectionWide]}>
           {onFinishJourney && (
             <Pressable
               onPress={onFinishJourney}
@@ -229,6 +231,8 @@ export default function BottomPlayer({
           </Pressable>
         </View>
       </View>
+
+      {isMobile && playbackControls}
 
       {isBuffering && <Text style={styles.stageText}>Đang tải nhạc…</Text>}
       {analysisStatus && (
@@ -328,18 +332,17 @@ export default function BottomPlayer({
 
 const styles = StyleSheet.create({
   footer: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    minHeight: 132,
     backgroundColor: 'rgba(17, 22, 42, 0.97)',
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
     paddingHorizontal: 20,
     paddingTop: 8,
     paddingBottom: 8,
-    zIndex: 35,
     gap: 6,
+  },
+  footerCompact: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   mainRow: {
     minHeight: 48,
@@ -395,6 +398,15 @@ const styles = StyleSheet.create({
     minWidth: 180,
     gap: 4,
   },
+  centerSectionCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 34,
+    gap: 8,
+  },
+  controlRowCompact: {
+    gap: 2,
+  },
   controlRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -416,12 +428,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rightSection: {
-    flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 8,
+  },
+  rightSectionWide: { flex: 1 },
+  rightSectionCompact: {
+    gap: 2,
   },
   finishBtn: {
     borderWidth: 1,
@@ -453,6 +468,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  progressRowCompact: {
+    flex: 1,
+    minWidth: 0,
+    height: 18,
+    gap: 4,
+  },
   progressTrack: {
     flex: 1,
     height: 18,
@@ -481,6 +502,8 @@ const styles = StyleSheet.create({
   },
   presetList: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    flexShrink: 1,
     alignItems: 'center',
     gap: 6,
   },

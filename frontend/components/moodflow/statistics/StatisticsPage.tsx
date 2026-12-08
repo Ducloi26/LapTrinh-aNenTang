@@ -5,6 +5,7 @@ import {
   StyleSheet,
   Pressable,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, moodById } from '@/constants/moodflow';
@@ -27,6 +28,8 @@ export default function StatisticsPage({
   userName = 'Người nghe',
   currentJourney,
 }: StatisticsPageProps) {
+  const { width } = useWindowDimensions();
+  const compact = width < 700;
   const [loading, setLoading] = useState<boolean>(true);
   const [statsData, setStatsData] = useState<any>(null);
   const [feedbackModalOpen, setFeedbackModalOpen] = useState<boolean>(false);
@@ -65,8 +68,8 @@ export default function StatisticsPage({
   return (
     <View style={styles.container}>
       {/* Header Row */}
-      <View style={styles.topHeaderRow}>
-        <View style={{ flex: 1 }}>
+      <View style={[styles.topHeaderRow, compact && styles.topHeaderRowCompact]}>
+        <View style={!compact && styles.headerTitle}>
           <SectionTitle
             title="Thống kê Sức khỏe Tinh thần"
             subtitle={`Toàn cảnh hành trình âm nhạc và mức độ phục hồi cảm xúc của bạn.`}
@@ -148,8 +151,8 @@ export default function StatisticsPage({
           </View>
 
           {/* Hourly Area Chart + Mood Donut */}
-          <View style={styles.chartsRow}>
-            <View style={[styles.chartCard, { flex: 1.3 }]}>
+          <View style={[styles.chartsRow, compact && styles.chartsRowCompact]}>
+            <View style={[styles.chartCard, !compact && styles.chartColumn, !compact && styles.hourlyChart]}>
               <View style={styles.chartHeader}>
                 <Text style={styles.chartTitle}>THỜI GIAN NGHE THEO KHUNG GIỜ SINH HỌC</Text>
                 <Text style={styles.chartSubtitle}>Biểu đồ sóng năng lượng theo các mốc trong ngày</Text>
@@ -157,7 +160,7 @@ export default function StatisticsPage({
               <HourlyAreaChart data={statsData?.hourlyActivity || []} />
             </View>
 
-            <View style={[styles.chartCard, { flex: 1 }]}>
+            <View style={[styles.chartCard, !compact && styles.chartColumn]}>
               <View style={styles.chartHeader}>
                 <Text style={styles.chartTitle}>PHÂN BỔ SẮC THÁI CẢM XÚC</Text>
                 <Text style={styles.chartSubtitle}>Tỷ lệ các trạng thái tâm lý bạn hướng đến</Text>
@@ -263,6 +266,11 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 8,
   },
+  topHeaderRowCompact: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+  },
+  headerTitle: { flex: 1 },
   feedbackBtnWrap: {
     borderRadius: 12,
     overflow: 'hidden',
@@ -338,8 +346,16 @@ const styles = StyleSheet.create({
     gap: 18,
     marginBottom: 18,
   },
-  chartCard: {
+  chartsRowCompact: {
+    flexDirection: 'column',
+    flexWrap: 'nowrap',
+  },
+  chartColumn: {
     minWidth: 320,
+    flex: 1,
+  },
+  hourlyChart: { flex: 1.3 },
+  chartCard: {
     backgroundColor: COLORS.surface2,
     borderWidth: 1,
     borderColor: COLORS.border,

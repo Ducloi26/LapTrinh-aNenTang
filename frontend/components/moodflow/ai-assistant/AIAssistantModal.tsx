@@ -4,7 +4,10 @@ import {
   Text,
   TextInput,
   Pressable,
+  Modal,
+  ScrollView,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -29,6 +32,7 @@ export default function AIAssistantModal({
   applyFromAI,
   currentMood,
 }: AIAssistantModalProps) {
+  const { height } = useWindowDimensions();
   const [input, setInput] = useState('');
   const [parsed, setParsed] = useState<AIParsedResult | null>(null);
   const [error, setError] = useState('');
@@ -46,29 +50,31 @@ export default function AIAssistantModal({
 
   if (!open) {
     return (
-      <Pressable
-        onPress={() => setOpen(true)}
-        disabled={!ready}
-        accessibilityRole="button"
-        accessibilityLabel="Mở trợ lý AI"
-        style={[
-          styles.floatingBtn,
-          {
-            shadowColor: currentMood.colors[0],
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.5,
-            shadowRadius: 16,
-          },
-        ]}
-      >
-        <LinearGradient colors={currentMood.colors} style={styles.floatingGradient}>
-          <Icon name="sparkles" size={21} color="#0A0D16" />
-        </LinearGradient>
-      </Pressable>
+      <View style={styles.overlay} pointerEvents="box-none">
+        <Pressable
+          onPress={() => setOpen(true)}
+          disabled={!ready}
+          accessibilityRole="button"
+          accessibilityLabel="Mở trợ lý AI"
+          style={[
+            styles.floatingBtn,
+            {
+              shadowColor: currentMood.colors[0],
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.5,
+              shadowRadius: 16,
+            },
+          ]}
+        >
+          <LinearGradient colors={currentMood.colors} style={styles.floatingGradient}>
+            <Icon name="sparkles" size={21} color="#0A0D16" />
+          </LinearGradient>
+        </Pressable>
+      </View>
     );
   }
 
-  return (
+  const panel = (
     <View style={styles.popover}>
       {/* Header */}
       <View style={styles.popoverHeader}>
@@ -82,7 +88,8 @@ export default function AIAssistantModal({
       </View>
 
       {/* Body */}
-      <View style={styles.popoverBody}>
+      <ScrollView style={styles.popoverBody} contentContainerStyle={styles.bodyContent}
+        keyboardShouldPersistTaps="handled">
         {!parsed ? (
           <Text style={styles.hintText}>
             Mô tả trạng thái của bạn, MoodFlow AI sẽ tự động gợi ý một Music
@@ -126,6 +133,7 @@ export default function AIAssistantModal({
                 setInput('');
                 setError('');
               }}
+              accessibilityRole="button"
               style={styles.applyBtnWrap}
             >
               <LinearGradient
@@ -138,37 +146,52 @@ export default function AIAssistantModal({
           </View>
         )}
         {error ? <Text accessibilityRole="alert" style={{ color: COLORS.danger }}>{error}</Text> : null}
-      </View>
+      </ScrollView>
 
       {/* Input row */}
       <View style={styles.inputRow}>
         <TextInput
+          accessibilityLabel="Mô tả cho trợ lý AI"
           value={input}
           maxLength={1000}
           onChangeText={setInput}
           onSubmitEditing={handleSend}
-          placeholder="Tao đang mệt, cần học 2 tiếng..."
+          placeholder="Mình đang mệt, cần tập trung để học…"
           placeholderTextColor={COLORS.faint}
           style={styles.input}
         />
-        <Pressable onPress={handleSend} style={styles.sendBtn}>
+        <Pressable onPress={handleSend} accessibilityRole="button" accessibilityLabel="Gửi mô tả cho AI" style={styles.sendBtn}>
           <Icon name="send" size={14} color="#FFF" />
         </Pressable>
       </View>
     </View>
   );
+
+  return height < 440 ? (
+    <Modal transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <View style={styles.modalBackdrop}>{panel}</View>
+    </Modal>
+  ) : (
+    <View style={styles.overlay} pointerEvents="box-none">{panel}</View>
+  );
 }
 
 const styles = StyleSheet.create({
-  floatingBtn: {
+  overlay: {
     position: 'absolute',
-    right: 26,
-    bottom: 104,
+    top: 8,
+    right: 12,
+    bottom: 10,
+    left: 12,
+    alignItems: 'flex-end',
+    justifyContent: 'flex-end',
+    zIndex: 30,
+  },
+  floatingBtn: {
     width: 52,
     height: 52,
     borderRadius: 26,
     overflow: 'hidden',
-    zIndex: 35,
   },
   floatingGradient: {
     width: '100%',
@@ -176,16 +199,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  modalBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+    backgroundColor: 'rgba(7, 10, 18, 0.72)',
+  },
   popover: {
-    position: 'absolute',
-    right: 26,
-    bottom: 104,
-    width: 340,
+    width: '100%',
+    maxWidth: 340,
+    maxHeight: '100%',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 20,
-    zIndex: 35,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
@@ -215,8 +243,12 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   popoverBody: {
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  bodyContent: {
     padding: 16,
-    minHeight: 120,
   },
   hintText: {
     fontSize: 13,
@@ -229,12 +261,15 @@ const styles = StyleSheet.create({
   resultRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: 10,
   },
   resultLabel: {
     fontSize: 13,
     color: COLORS.faint,
   },
   resultVal: {
+    flexShrink: 1,
+    textAlign: 'right',
     fontSize: 13,
     color: COLORS.text,
     fontWeight: '600',
@@ -258,10 +293,12 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
   input: {
     flex: 1,
+    minWidth: 0,
     backgroundColor: COLORS.surface2,
     borderWidth: 1,
     borderColor: COLORS.border,
