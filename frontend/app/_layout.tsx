@@ -17,7 +17,8 @@ const getServerPreview = () => false;
 function getLocalPreview() {
   return Platform.OS === 'web' && __DEV__ && process.env.EXPO_PUBLIC_MOODFLOW_LOCAL_PREVIEW === '1'
     && typeof window !== 'undefined'
-    && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+    && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+    && new URLSearchParams(window.location.search).get('preview') === '1';
 }
 
 export default function RootLayout() {

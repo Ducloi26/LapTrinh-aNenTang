@@ -661,9 +661,12 @@ export default function MoodFlowMain() {
           showsVerticalScrollIndicator={false}
         >
           {localPreview ? (
-            <Text style={styles.previewNotice}>
-              Chế độ xem thử trên máy này. Tạo hành trình và nghe nhạc từ danh mục công khai. Các mục cá nhân cần đăng nhập Supabase.
-            </Text>
+            <View style={styles.previewNotice}>
+              <Text style={styles.previewNoticeText}>Bạn đang xem thử MoodFlow. Đăng nhập để dùng Music DNA và các mục cá nhân.</Text>
+              <Pressable accessibilityRole="button" onPress={() => window.location.assign('/')}>
+                <Text style={styles.previewSignIn}>Đăng nhập</Text>
+              </Pressable>
+            </View>
           ) : (
             <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 14 }}>
               <Pressable onPress={handleLogout} style={styles.topLogoutBtn}>
@@ -776,7 +779,11 @@ export default function MoodFlowMain() {
 
 const styles = StyleSheet.create({
   previewNotice: {
-    color: COLORS.text,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     backgroundColor: COLORS.surface,
     borderColor: COLORS.border,
     borderWidth: 1,
@@ -784,6 +791,8 @@ const styles = StyleSheet.create({
     padding: 12,
     marginBottom: 14,
   },
+  previewNoticeText: { color: COLORS.text, flexShrink: 1 },
+  previewSignIn: { color: COLORS.ok, fontWeight: '700', padding: 4 },
   root: {
     flex: 1,
     backgroundColor: COLORS.bg,
