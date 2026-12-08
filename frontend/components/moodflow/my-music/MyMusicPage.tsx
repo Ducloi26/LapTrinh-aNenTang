@@ -9,6 +9,7 @@ import Icon from '@/components/moodflow/shared/Icon';
 import { usePlayer } from '@/contexts/PlayerContext';
 import JourneyPrivacyControl from '@/components/moodflow/journey/JourneyPrivacyControl';
 import { SavedJourney, deleteJourney, getSavedJourneys, restoreJourney } from '@/services/journey-service';
+import type { Journey } from '@/services/journey-generator';
 import {
   clearListeningHistory,
   getFavoriteTracks,
@@ -27,12 +28,23 @@ const TABS = [
 
 interface MyMusicPageProps {
   onPlayTrack?: (t: Track) => void;
-  onSelectJourney?: (j: any) => void;
+  onPlayTracks?: (tracks: Track[]) => void;
+  onSelectJourney?: (journey: Journey) => void;
   onGoToHome?: () => void;
+}
+
+function shuffleTracks(tracks: Track[]) {
+  const shuffled = [...tracks];
+  for (let index = shuffled.length - 1; index > 0; index--) {
+    const otherIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[otherIndex]] = [shuffled[otherIndex], shuffled[index]];
+  }
+  return shuffled;
 }
 
 export default function MyMusicPage({
   onPlayTrack,
+  onPlayTracks,
   onSelectJourney,
   onGoToHome,
 }: MyMusicPageProps) {
@@ -359,6 +371,15 @@ export default function MyMusicPage({
             </View>
           ) : (
             <View style={styles.trackList}>
+              {onPlayTracks && (
+                <View style={styles.sectionHeaderRow}>
+                  <GhostButton onClick={() => onPlayTracks(likedTracks)}>Phát tất cả</GhostButton>
+                  <GhostButton disabled={likedTracks.length < 2}
+                    onClick={() => onPlayTracks(shuffleTracks(likedTracks))}>
+                    Phát ngẫu nhiên
+                  </GhostButton>
+                </View>
+              )}
               {likedTracks.map((track) => (
                 <MusicCard
                   key={track.id}

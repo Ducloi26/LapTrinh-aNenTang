@@ -36,6 +36,11 @@ interface DiscoverPageProps {
 }
 
 const catalogPageSize = 40;
+const journeyCategories = [
+  { title: 'Làm việc & Tập trung', activities: ['deep_work'], moods: ['deep_focus'] },
+  { title: 'Thư giãn & Giấc ngủ', activities: ['meditation', 'sleep'], moods: ['calm_unwind', 'night_serenade'] },
+  { title: 'Năng lượng & Thể thao', activities: ['workout'], moods: ['energy_boost'] },
+];
 
 function normalizeText(value: string): string {
   return value.toLocaleLowerCase('vi').normalize('NFD')
@@ -143,6 +148,23 @@ export default function DiscoverPage({
   ]);
 
   const hasFilters = !!debouncedSearch || !!selectedActivity || !!selectedMood;
+  const journeySections = React.useMemo(() => {
+    if (hasFilters) return [{ title: '', items: filteredJourneys }];
+
+    const recommendations = filteredJourneys.filter(journey =>
+      calculateMatchScore(journey, preferredMoodId, preferredActivityId) > 0).slice(0, 3);
+    const suggestedIds = new Set(recommendations.map(journey => journey.id));
+    const categories = journeyCategories.map(category => ({ ...category, items: [] as DiscoverJourney[] }));
+    const other: DiscoverJourney[] = [];
+    for (const journey of filteredJourneys) {
+      if (suggestedIds.has(journey.id)) continue;
+      const category = categories.find(item => item.activities.includes(journey.activity))
+        ?? categories.find(item => item.moods.includes(journey.moodTo));
+      (category?.items ?? other).push(journey);
+    }
+    return [{ title: 'Dành cho bạn', items: recommendations }, ...categories,
+      { title: 'Hành trình khác', items: other }].filter(section => section.items.length > 0);
+  }, [filteredJourneys, hasFilters, preferredActivityId, preferredMoodId]);
   const currentGenre = musicGenreGroups.find(group => group.id === genreId);
   const catalog = React.useMemo(() => {
     const audioIds = new Set(libraryTracks.map(track => track.id));
@@ -335,27 +357,28 @@ export default function DiscoverPage({
       ) : (
         <>
           <Text style={styles.resultCount}>{filteredJourneys.length} hành trình</Text>
-          <View style={styles.cardGrid}>
-            {filteredJourneys.map((journey) => (
-              <DiscoverCard
-                key={journey.id}
-                title={journey.title}
-                creator={journey.creator}
-                moodFrom={journey.moodFrom}
-                moodTo={journey.moodTo}
-                activityLabel={journey.activityLabel}
-                durationMinutes={journey.durationMinutes}
-                listenCount={formatCount(journey.listenCount)}
-                matchScore={calculateMatchScore(
-                  journey,
-                  preferredMoodId,
-                  preferredActivityId,
-                )}
-                cover={journey.journey.stages.flatMap((stage) => stage.tracks)[0]?.cover}
-                onPress={() => onSelectJourney?.(journey.journey)}
-              />
-            ))}
-          </View>
+          {journeySections.map(({ title, items }) => (
+            <View key={title || 'results'} style={styles.journeySection}>
+              {!!title && <Text accessibilityRole="header" style={styles.journeyHeading}>{title}</Text>}
+              <View style={styles.cardGrid}>
+                {items.map((journey) => (
+                  <DiscoverCard
+                    key={journey.id}
+                    title={journey.title}
+                    creator={journey.creator}
+                    moodFrom={journey.moodFrom}
+                    moodTo={journey.moodTo}
+                    activityLabel={journey.activityLabel}
+                    durationMinutes={journey.durationMinutes}
+                    listenCount={formatCount(journey.listenCount)}
+                    matchScore={calculateMatchScore(journey, preferredMoodId, preferredActivityId)}
+                    cover={journey.journey.stages.flatMap((stage) => stage.tracks)[0]?.cover}
+                    onPress={() => onSelectJourney?.(journey.journey)}
+                  />
+                ))}
+              </View>
+            </View>
+          ))}
         </>
       )}
     </View>
@@ -497,6 +520,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginVertical: 10,
   },
+  journeySection: { gap: 10, marginBottom: 20 },
+  journeyHeading: { color: COLORS.text, fontSize: 16, fontWeight: '700' },
   cardGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

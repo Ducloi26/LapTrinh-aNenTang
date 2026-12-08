@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Platform } from 'react-native';
 import { COLORS } from '@/constants/moodflow';
 
 interface HourlyAreaChartProps {
-  data: Array<{ h: string; v: number }>;
+  data: { h: string; v: number }[];
 }
 
 export default function HourlyAreaChart({ data }: HourlyAreaChartProps) {

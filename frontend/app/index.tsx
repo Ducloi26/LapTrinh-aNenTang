@@ -488,7 +488,7 @@ export default function MoodFlowMain() {
     triggerGenerateJourney(next, parsed.music);
   };
 
-  const playAssistantTracks = (tracks: Track[]) => {
+  const playTrackList = (tracks: Track[]) => {
     if (!tracks.length) return;
     selectTrack(tracks[0], null, tracks.map(track => ({track,stageInfo:null})), 0);
   };
@@ -586,6 +586,7 @@ export default function MoodFlowMain() {
         return (
           <MyMusicPage
             onPlayTrack={handlePlayTrack}
+            onPlayTracks={playTrackList}
             onSelectJourney={handleSelectJourney}
             onGoToHome={() => setPage("home")}
           />
@@ -787,7 +788,7 @@ export default function MoodFlowMain() {
           onPlayTrack={selectTrack}
           hybridEnabled={!localPreview && authed}
           sessionKey={playbackOwner ?? undefined}
-          onPlayTracks={playAssistantTracks}
+          onPlayTracks={playTrackList}
           onQueueTracks={enqueueTracks}
           onCreateHybridJourney={createHybridJourney}
         />

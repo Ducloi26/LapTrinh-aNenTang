@@ -35,6 +35,7 @@
     },
     "plugins": [
       "expo-router",
+      ["expo-audio", { "microphonePermission": false, "recordAudioAndroid": false }],
       [
         "expo-splash-screen",
         {
