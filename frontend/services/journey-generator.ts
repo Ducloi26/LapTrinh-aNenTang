@@ -1,11 +1,12 @@
 import {
-  Mood,
-  Track,
+  type Mood,
+  moodById,
+  type Track,
   JOURNEY_4_STAGES,
   TRACK_POOL,
   ACTIVITIES,
-  StageTemplate,
 } from '@/constants/moodflow';
+import type { MusicPreferences } from './ai-prompt-parser';
 
 export interface Stage {
   key: string;
@@ -60,27 +61,46 @@ export function reasonFor(
   }
 }
 
-/**
- * Thuật toán tạo hành trình âm nhạc khoa học 4 giai đoạn chuẩn mực
- * 1. Khởi đầu & Thấu cảm (Acknowledge - 20%)
- * 2. Chuyển tiếp (Transition - 30%)
- * 3. Nâng đỡ (Elevate - 30%)
- * 4. Thăng hoa & An định (Transcendence - 20%)
- */
+function isInstrumental(track: Track) {
+  return /\binstrumental\b/i.test(track.artist + ' ' + track.genre);
+}
+
+function rankAssistantTracks(pool: Track[], energy: number, music: MusicPreferences) {
+  return [...pool].sort((a, b) => {
+    if (music.instrumental && isInstrumental(a) !== isInstrumental(b)) {
+      return Number(isInstrumental(b)) - Number(isInstrumental(a));
+    }
+    if (music.tempo && a.bpm !== b.bpm) {
+      if (a.bpm == null) return 1;
+      if (b.bpm == null) return -1;
+      return music.tempo === 'slow' ? a.bpm - b.bpm : b.bpm - a.bpm;
+    }
+    return Math.abs(a.energy - energy) - Math.abs(b.energy - energy);
+  });
+}
+
 export function generateJourney(params: {
   moodFrom: Mood;
   moodTo: Mood;
   activity: string;
   duration: number;
+  assistantMusic?: MusicPreferences;
 }): Journey {
   const { moodFrom, moodTo, activity, duration } = params;
   let t = 0;
 
+  let cumulativeShare = 0;
   const stages: Stage[] = JOURNEY_4_STAGES.map((tpl, i) => {
-    const stageMin = Math.max(3, Math.round(duration * tpl.share));
+    cumulativeShare += tpl.share;
+    const stageEnd = i === JOURNEY_4_STAGES.length - 1 ? duration : Math.round(duration * cumulativeShare);
+    const stageMin = stageEnd - t;
     const start = t;
     t += stageMin;
-    const pool = TRACK_POOL[tpl.pool] || TRACK_POOL.acknowledge;
+    const stagePool = TRACK_POOL[tpl.pool] || TRACK_POOL.acknowledge;
+    // Theo bốn mốc chuyển năng lượng đang hiển thị trong JourneyLine.
+    const progress = [0, 0.35, 0.75, 1][i];
+    const energy = Math.round(moodFrom.targetEnergy + (moodTo.targetEnergy - moodFrom.targetEnergy) * progress);
+    const pool = params.assistantMusic ? rankAssistantTracks(stagePool, energy, params.assistantMusic) : stagePool;
     
     // Mỗi giai đoạn chọn từ 1 đến 2 bài hát phù hợp thời lượng
     const trackCount = Math.max(1, Math.min(pool.length, Math.round(stageMin / 10)));
@@ -90,7 +110,10 @@ export function generateJourney(params: {
       return {
         ...base,
         mood: i === 0 ? moodFrom.label : moodTo.label,
-        reason: base.psychologicalEffect 
+        reason: params.assistantMusic
+          ? `${base.genre}${base.bpm ? ` · ${base.bpm} BPM` : ''}. Năng lượng ${base.energy}/100, mục tiêu chặng ${energy}/100.` +
+            (params.assistantMusic.instrumental ? (isInstrumental(base) ? ' Bản không lời.' : ' Chưa có thông tin xác nhận bài này không lời.') : '')
+          : base.psychologicalEffect
           ? `[Tác dụng: ${base.psychologicalEffect}] - ${reasonFor(base, activity, moodFrom, moodTo, i)}`
           : reasonFor(base, activity, moodFrom, moodTo, i),
       };
@@ -117,4 +140,26 @@ export function generateJourney(params: {
     moodTo,
     activityLabel: act ? act.label : 'Tự do',
   };
+}
+
+/** Community shares and library records use the backend's snake_case fields. */
+export function restoreJourney(record: {
+  mood_from?: string;
+  mood_to?: string;
+  moodFrom?: Mood | string;
+  moodTo?: Mood | string;
+  activity?: string;
+  activityLabel?: string;
+  duration_minutes?: number;
+  totalMin?: number;
+  stages?: Stage[];
+}): Journey {
+  const moodId = (value?: Mood | string) => typeof value === 'string' ? value : value?.id;
+  const moodFrom = moodById(record.mood_from ?? moodId(record.moodFrom) ?? 'deep_focus');
+  const moodTo = moodById(record.mood_to ?? moodId(record.moodTo) ?? 'calm_unwind');
+  const activity = record.activityLabel || record.activity || 'deep_work';
+  const activityLabel = ACTIVITIES.find(item => item.id === activity)?.label ?? activity;
+  const totalMin = record.duration_minutes || record.totalMin || 30;
+  const stages = record.stages ?? generateJourney({ moodFrom, moodTo, activity, duration: totalMin }).stages;
+  return { moodFrom, moodTo, activityLabel, totalMin, stages };
 }

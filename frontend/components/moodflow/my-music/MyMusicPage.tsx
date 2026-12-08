@@ -106,48 +106,6 @@ export default function MyMusicPage({
     }
   };
 
-  // Xử lý phát toàn bộ hành trình đã lưu
-  const handlePlayJourney = (savedJ: SavedJourney) => {
-    if (onSelectJourney) {
-      // Chuẩn hóa định dạng Journey để index.tsx có thể nhận dạng
-      const formattedJourney = {
-        totalMin: savedJ.duration_minutes || 30,
-        activityLabel: savedJ.activity || 'Trị liệu tâm lý',
-        stages: savedJ.stages || [
-          {
-            key: 'acknowledge',
-            title: 'Khởi đầu & Thấu cảm',
-            emoji: '🌱',
-            range: '0 - 6 phút',
-            tracks: [TRACK_POOL.acknowledge?.[0]],
-          },
-          {
-            key: 'transition',
-            title: 'Chuyển tiếp',
-            emoji: '🌊',
-            range: '6 - 15 phút',
-            tracks: [TRACK_POOL.transition?.[0]],
-          },
-          {
-            key: 'elevate',
-            title: 'Nâng đỡ',
-            emoji: '✨',
-            range: '15 - 24 phút',
-            tracks: [TRACK_POOL.elevate?.[0]],
-          },
-          {
-            key: 'transcendence',
-            title: 'Thăng hoa & An định',
-            emoji: '🌌',
-            range: '24 - 30 phút',
-            tracks: [TRACK_POOL.transcendence?.[0]],
-          },
-        ],
-      };
-      onSelectJourney(formattedJourney);
-    }
-  };
-
   // Mẫu bài hát dự phòng nếu chưa có bài like
   const fallbackLikedTracks: Track[] = [
     TRACK_POOL.acknowledge?.[0],
@@ -245,7 +203,7 @@ export default function MyMusicPage({
                     {/* Hành động */}
                     <View style={styles.journeyActions}>
                       <Pressable
-                        onPress={() => handlePlayJourney(j)}
+                        onPress={() => onSelectJourney?.(j)}
                         style={styles.playJourneyBtn}
                       >
                         <LinearGradient

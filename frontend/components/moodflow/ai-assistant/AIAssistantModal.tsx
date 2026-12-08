@@ -3,13 +3,18 @@ import {
   View,
   Text,
   TextInput,
+  ScrollView,
+  useWindowDimensions,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   StyleSheet,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, Mood, moodById, ACTIVITIES } from '@/constants/moodflow';
+import { COLORS, Mood, moodById, MOODS, DURATIONS, ACTIVITIES } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
-import { parsePrompt, AIParsedResult } from '@/services/ai-prompt-parser';
+import { parsePrompt, AIParsedResult, QUICK_PROMPTS } from '@/services/ai-prompt-parser';
 import { fmtMin } from '@/services/journey-generator';
 
 interface AIAssistantModalProps {
@@ -28,15 +33,31 @@ export default function AIAssistantModal({
   const [input, setInput] = useState('');
   const [parsed, setParsed] = useState<AIParsedResult | null>(null);
 
-  const handleSend = () => {
-    if (!input.trim()) return;
-    setParsed(parsePrompt(input));
-  };
+  const [editing, setEditing] = useState<AIParsedResult['defaults'][number] | null>(null);
+  const { height } = useWindowDimensions();
+  const inputRef = React.useRef<TextInput>(null);
+  const pendingJourney = React.useRef<AIParsedResult | null>(null);
+  function preview(text: string) {
+    setInput(text);
+    setEditing(null);
+    setParsed(text.trim() ? parsePrompt(text) : null);
+  }
+  function close() {
+    preview('');
+    setOpen(false);
+  }
+  const fields = parsed ? [
+    { key: 'mood', label: 'Tâm trạng hiện tại', options: MOODS },
+    { key: 'goal', label: 'Mục tiêu', options: MOODS },
+    { key: 'activity', label: 'Hoạt động', options: ACTIVITIES },
+    { key: 'duration', label: 'Thời lượng', options: DURATIONS.some(d => d.id === parsed.duration)
+      ? DURATIONS : [...DURATIONS, { id: parsed.duration, label: fmtMin(parsed.duration) }] },
+  ] as const : [];
 
-  if (!open) {
-    return (
+  return (
+    <>
       <Pressable
-        onPress={() => setOpen(true)}
+        accessibilityLabel="Mở trợ lý tâm trạng" accessibilityRole="button" onPress={() => setOpen(true)}
         style={[
           styles.floatingBtn,
           {
@@ -51,89 +72,94 @@ export default function AIAssistantModal({
           <Icon name="sparkles" size={21} color="#0A0D16" />
         </LinearGradient>
       </Pressable>
-    );
-  }
-
-  return (
-    <View style={styles.popover}>
-      {/* Header */}
-      <View style={styles.popoverHeader}>
-        <View style={styles.popoverTitleRow}>
-          <Icon name="sparkles" size={16} color="#67E8F9" />
-          <Text style={styles.popoverTitle}>MoodFlow AI</Text>
-        </View>
-        <Pressable onPress={() => setOpen(false)} style={styles.closeBtn}>
-          <Icon name="close" size={16} color={COLORS.faint} />
-        </Pressable>
-      </View>
-
-      {/* Body */}
-      <View style={styles.popoverBody}>
-        {!parsed ? (
-          <Text style={styles.hintText}>
-            Mô tả trạng thái của bạn, MoodFlow AI sẽ tự động gợi ý một Music
-            Journey phù hợp.
-          </Text>
-        ) : (
-          <View style={styles.resultList}>
-            <View style={styles.resultRow}>
-              <Text style={styles.resultLabel}>Mood hiện tại</Text>
-              <Text style={styles.resultVal}>
-                {moodById(parsed.mood).emoji} {moodById(parsed.mood).label}
-              </Text>
-            </View>
-            <View style={styles.resultRow}>
-              <Text style={styles.resultLabel}>Hoạt động</Text>
-              <Text style={styles.resultVal}>
-                {ACTIVITIES.find((a) => a.id === parsed.activity)?.label}
-              </Text>
-            </View>
-            <View style={styles.resultRow}>
-              <Text style={styles.resultLabel}>Mục tiêu</Text>
-              <Text style={styles.resultVal}>
-                {moodById(parsed.goal).emoji} {moodById(parsed.goal).label}
-              </Text>
-            </View>
-            <View style={styles.resultRow}>
-              <Text style={styles.resultLabel}>Thời lượng</Text>
-              <Text style={styles.resultVal}>{fmtMin(parsed.duration)}</Text>
+      <Modal visible={open} transparent animationType="none" accessibilityLabel="Trợ lý tâm trạng"
+        onShow={() => inputRef.current?.focus()} onRequestClose={close}
+        onDismiss={() => {
+          if (pendingJourney.current) {
+            const next = pendingJourney.current;
+            pendingJourney.current = null;
+            applyFromAI(next);
+          }
+        }}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[styles.overlay, Platform.OS === 'web' && { height, flex: undefined }]}>
+          <View style={styles.popover}>
+            {/* Header */}
+            <View style={styles.popoverHeader}>
+              <View style={styles.popoverTitleRow}>
+                <Icon name="sparkles" size={16} color="#67E8F9" />
+                <Text style={styles.popoverTitle}>MoodFlow AI</Text>
+              </View>
+              <Pressable accessibilityRole="button" onPress={close} accessibilityLabel="Đóng trợ lý" style={styles.closeBtn}>
+                <Icon name="close" size={16} color={COLORS.faint} />
+              </Pressable>
             </View>
 
-            <Pressable
-              onPress={() => {
-                applyFromAI(parsed);
-                setOpen(false);
-                setParsed(null);
-                setInput('');
-              }}
-              style={styles.applyBtnWrap}
-            >
-              <LinearGradient
-                colors={moodById(parsed.goal).colors}
-                style={styles.applyBtnGradient}
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.popoverBody}>
+              <Text style={styles.hintText}>Mô tả tâm trạng hoặc chọn một gợi ý.</Text>
+              {QUICK_PROMPTS.map(prompt => (
+                <Pressable key={prompt} accessibilityRole="button" style={styles.choice} onPress={() => preview(prompt)}>
+                  <Text style={styles.resultVal}>{prompt}</Text>
+                </Pressable>
+              ))}
+              {parsed && (
+                <View style={styles.resultList}>
+                  {fields.map(({ key, label, options }) => (
+                    <View key={key}>
+                      <Pressable accessibilityRole="button" accessibilityState={{ expanded: editing === key }} onPress={() => setEditing(editing === key ? null : key)}>
+                        <Text style={styles.resultLabel}>{label}{parsed.defaults.includes(key) ? ' · mặc định' : ''}</Text>
+                        <Text style={styles.resultVal}>{options.find(o => o.id === parsed[key])?.label} · Đổi</Text>
+                      </Pressable>
+                      {editing === key && options.map(option => (
+                        <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: option.id === parsed[key] }} style={styles.choice} onPress={() => {
+                          setParsed({ ...parsed, [key]: option.id, defaults: parsed.defaults.filter(field => field !== key) });
+                          setEditing(null);
+                        }}>
+                          <Text style={styles.resultVal}>{option.label}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  ))}
+
+                </View>
+              )}
+            </ScrollView>
+
+            {parsed && (
+              <Pressable accessibilityRole="button"
+                onPress={() => {
+                  if (Platform.OS === 'ios') pendingJourney.current = parsed;
+                  else applyFromAI(parsed);
+                  close();
+                }}
+                style={styles.applyBtnWrap}
               >
-                <Text style={styles.applyBtnText}>Tạo Music Journey</Text>
-              </LinearGradient>
-            </Pressable>
+                <LinearGradient
+                  colors={moodById(parsed.goal).colors}
+                  style={styles.applyBtnGradient}
+                >
+                  <Text style={styles.applyBtnText}>Tạo Music Journey</Text>
+                </LinearGradient>
+              </Pressable>
+            )}
+            {/* Input row */}
+            <View style={styles.inputRow}>
+              <TextInput ref={inputRef} accessibilityLabel="Mô tả tâm trạng"
+                value={input}
+                onChangeText={text => { setInput(text); setParsed(null); setEditing(null); }}
+                onSubmitEditing={() => preview(input)}
+                placeholder="Hôm nay bạn cảm thấy thế nào?"
+                placeholderTextColor={COLORS.faint}
+                style={styles.input}
+              />
+              <Pressable accessibilityRole="button" disabled={!input.trim()} accessibilityLabel="Phân tích mô tả" onPress={() => preview(input)} style={styles.sendBtn}>
+                <Icon name="send" size={14} color="#FFF" />
+              </Pressable>
+            </View>
           </View>
-        )}
-      </View>
-
-      {/* Input row */}
-      <View style={styles.inputRow}>
-        <TextInput
-          value={input}
-          onChangeText={setInput}
-          onSubmitEditing={handleSend}
-          placeholder="Tao đang mệt, cần học 2 tiếng..."
-          placeholderTextColor={COLORS.faint}
-          style={styles.input}
-        />
-        <Pressable onPress={handleSend} style={styles.sendBtn}>
-          <Icon name="send" size={14} color="#FFF" />
-        </Pressable>
-      </View>
-    </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </>
   );
 }
 
@@ -154,11 +180,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  overlay: {
+    flex: 1,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    padding: 16,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
   popover: {
-    position: 'absolute',
-    right: 26,
-    bottom: 104,
-    width: 340,
+    width: '100%',
+    maxWidth: 380,
+    maxHeight: '100%',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -172,7 +204,7 @@ const styles = StyleSheet.create({
   },
   popoverHeader: {
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 4,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
     flexDirection: 'row',
@@ -190,11 +222,11 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   closeBtn: {
-    padding: 4,
+    minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center',
   },
   popoverBody: {
     padding: 16,
-    minHeight: 120,
+    gap: 8,
   },
   hintText: {
     fontSize: 13,
@@ -204,9 +236,10 @@ const styles = StyleSheet.create({
   resultList: {
     gap: 8,
   },
-  resultRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  choice: {
+    padding: 8,
+    backgroundColor: COLORS.surface2,
+    borderRadius: 8,
   },
   resultLabel: {
     fontSize: 13,
@@ -220,10 +253,11 @@ const styles = StyleSheet.create({
   applyBtnWrap: {
     borderRadius: 11,
     overflow: 'hidden',
-    marginTop: 8,
+    marginHorizontal: 12,
+    marginVertical: 2,
   },
   applyBtnGradient: {
-    paddingVertical: 11,
+    paddingVertical: 10,
     alignItems: 'center',
   },
   applyBtnText: {
@@ -250,8 +284,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   sendBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',

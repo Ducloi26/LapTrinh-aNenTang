@@ -1,10 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, Modal } from 'react-native';
+import { View, Text, StyleSheet, Modal, Animated } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Mood } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
 
 interface GeneratingModalProps {
+  assistantScan: boolean;
   stepIndex: number;
   currentMood: Mood;
 }
@@ -17,7 +18,29 @@ const STEPS = [
   'Hành trình âm nhạc của bạn đã sẵn sàng!',
 ];
 
+function ScanWave({ color }: { color: string }) {
+  const position = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    const scan = Animated.loop(Animated.timing(position, {
+      toValue: 1, duration: 1100, useNativeDriver: true,
+    }));
+    scan.start();
+    return () => scan.stop();
+  }, [position]);
+  return (
+    <View style={styles.wave}>
+      {Array.from({ length: 32 }, (_, i) => (
+        <View key={i} style={{ width: 3, height: 8 + 36 * Math.abs(Math.sin(i * 1.7) * Math.sin(i / 9)), backgroundColor: color }} />
+      ))}
+      <Animated.View style={[styles.beam, { transform: [{ translateX: position.interpolate({
+        inputRange: [0, 1], outputRange: [0, 218],
+      }) }] }]} />
+    </View>
+  );
+}
+
 export default function GeneratingModal({
+  assistantScan,
   stepIndex,
   currentMood,
 }: GeneratingModalProps) {
@@ -25,15 +48,15 @@ export default function GeneratingModal({
     <Modal visible={true} transparent={true} animationType="fade">
       <View style={styles.overlay}>
         <View style={styles.card}>
-          <LinearGradient
+          {assistantScan ? <ScanWave color={currentMood.colors[0]} /> : <LinearGradient
             colors={currentMood.colors}
             style={styles.circleIcon}
           >
             <Icon name="sparkles" size={32} color="#0A0D16" />
-          </LinearGradient>
+          </LinearGradient>}
 
           <Text style={styles.title}>Đang kiến tạo Music Journey</Text>
-          <Text style={styles.stepText}>{STEPS[stepIndex]}</Text>
+          <Text style={styles.stepText}>{assistantScan ? ['Đang quét sóng tâm trạng…', 'Đọc lựa chọn của bạn…', 'Phối các lớp âm thanh…', 'Sắp xếp bốn giai đoạn…', 'Hành trình đã sẵn sàng!'][stepIndex] : STEPS[stepIndex]}</Text>
 
           <View style={styles.dotsRow}>
             {STEPS.map((_, i) => (
@@ -57,6 +80,9 @@ export default function GeneratingModal({
 }
 
 const styles = StyleSheet.create({
+  wave: { width: 220, height: 58, overflow: 'hidden', flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'space-between', marginBottom: 24 },
+  beam: { position: 'absolute', left: 0, height: 58, width: 2, backgroundColor: '#A5F3FC' },
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(7, 10, 18, 0.94)',

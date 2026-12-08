@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   useWindowDimensions,
+  AppState,
 } from 'react-native';
 import {
   COLORS,
@@ -13,8 +14,9 @@ import {
   moodById,
   Track,
 } from '@/constants/moodflow';
-import { generateJourney, Journey, Stage } from '@/services/journey-generator';
+import { generateJourney, restoreJourney, Journey, Stage } from '@/services/journey-generator';
 import { AIParsedResult } from '@/services/ai-prompt-parser';
+import { playScan } from '@/services/scan-audio';
 import { audioSynth } from '@/services/audio-service';
 
 // Shared Layout Components
@@ -147,76 +149,125 @@ export default function MoodFlowMain() {
 
   const currentMood = moodById(state.moodFrom);
 
-  // Trigger Journey Generation with 5-step animation
-  const triggerGenerateJourney = (customState?: typeof state) => {
-    const activeState = customState || state;
+  const [scanMood, setScanMood] = useState<string | null>(null);
+  const [journeyVersion, setJourneyVersion] = useState(0);
+  const generation = React.useRef<{ cancel: () => void } | null>(null);
+  React.useEffect(() => () => generation.current?.cancel(), []);
+
+  const triggerGenerateJourney = (customState?: typeof state, assistantMusic?: AIParsedResult['music']) => {
+    if (generation.current) return;
+    const activeState = customState ?? state;
+    let step = 0;
+    let scan: ReturnType<typeof playScan> | undefined;
+    let audioDeadline: ReturnType<typeof setTimeout>;
+    let interval: ReturnType<typeof setInterval>;
+    let finishTimer: ReturnType<typeof setTimeout>;
+    let background: ReturnType<typeof AppState.addEventListener> | undefined;
+    const cancel = () => {
+      clearInterval(interval);
+      clearTimeout(finishTimer);
+      background?.remove();
+      clearTimeout(audioDeadline);
+      scan?.stop();
+      generation.current = null;
+    };
+    generation.current = { cancel };
+    setScanMood(customState?.moodFrom ?? null);
     setIsGenerating(true);
     setGenerationStep(0);
+    if (customState) {
+      if (audioSynth.playing) {
+        audioSynth.pause();
+        setPlaying(false);
+      }
+      try {
+        scan = playScan();
+      } catch {
+        // The visual scan still completes when audio output is unavailable.
+      }
+      background = AppState.addEventListener('change', status => {
+        if (status === 'background') {
+          cancel();
+          setIsGenerating(false);
+        }
+      });
+    }
 
-    const interval = setInterval(() => {
-      setGenerationStep((prev) => {
-        if (prev < 4) return prev + 1;
-        clearInterval(interval);
-        setTimeout(async () => {
-          const from = moodById(activeState.moodFrom);
-          const to = moodById(activeState.moodTo);
-          const j = generateJourney({
+    interval = setInterval(() => {
+      step += 1;
+      setGenerationStep(step);
+      if (step === 4) clearInterval(interval);
+    }, 600);
+    finishTimer = setTimeout(async () => {
+      if (scan) {
+        // Allow a slow local asset load, with a deadline for interrupted native playback.
+        await Promise.race([
+          scan.finished,
+          new Promise<void>(resolve => { audioDeadline = setTimeout(resolve, 3500); }),
+        ]);
+        if (generation.current?.cancel !== cancel) return;
+        clearTimeout(audioDeadline);
+      }
+      cancel();
+      const from = moodById(activeState.moodFrom);
+      const to = moodById(activeState.moodTo);
+      const j = generateJourney({
+        moodFrom: from,
+        moodTo: to,
+        activity: activeState.activity,
+        duration: activeState.duration,
+        assistantMusic,
+      });
+      if (customState) setState(activeState);
+      setJourneyVersion(version => version + 1);
+      setJourney(j);
+      setIsGenerating(false);
+      setPage('journey');
+      const first = j.stages[0]?.tracks[0];
+      if (first) {
+        setNowPlaying(first);
+        setStageInfo({
+          index: 0,
+          total: j.stages.length,
+          title: j.stages[0].title,
+        });
+        setPlaying(true);
+        audioSynth.play();
+      }
+
+      // TỰ ĐỘNG LƯU VÀO CSDL BACKEND KHI TẠO HÀNH TRÌNH (GẮN VỚI USER ID)
+      try {
+        const token = typeof localStorage !== 'undefined' ? localStorage.getItem('moodflow_token') : null;
+        const savedUserStr = typeof localStorage !== 'undefined' ? localStorage.getItem('moodflow_user') : null;
+        let currentUserId = 'guest';
+        if (savedUserStr) {
+          try {
+            const u = JSON.parse(savedUserStr);
+            if (u?.id) currentUserId = u.id;
+          } catch (e) {}
+        }
+
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
+        await fetch('http://localhost:5000/api/journeys', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            title: `${from.emoji} ${from.label} ➔ ${to.emoji} ${to.label}`,
             moodFrom: from,
             moodTo: to,
-            activity: activeState.activity,
-            duration: activeState.duration,
-          });
-          setJourney(j);
-          setIsGenerating(false);
-          setPage('journey');
-          const first = j.stages[0]?.tracks[0];
-          if (first) {
-            setNowPlaying(first);
-            setStageInfo({
-              index: 0,
-              total: j.stages.length,
-              title: j.stages[0].title,
-            });
-            setPlaying(true);
-            audioSynth.play();
-          }
-
-          // TỰ ĐỘNG LƯU VÀO CSDL BACKEND KHI TẠO HÀNH TRÌNH (GẮN VỚI USER ID)
-          try {
-            const token = typeof localStorage !== 'undefined' ? localStorage.getItem('moodflow_token') : null;
-            const savedUserStr = typeof localStorage !== 'undefined' ? localStorage.getItem('moodflow_user') : null;
-            let currentUserId = 'guest';
-            if (savedUserStr) {
-              try {
-                const u = JSON.parse(savedUserStr);
-                if (u?.id) currentUserId = u.id;
-              } catch (e) {}
-            }
-
-            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-            if (token) headers['Authorization'] = `Bearer ${token}`;
-
-            await fetch('http://localhost:5000/api/journeys', {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({
-                title: `${from.emoji} ${from.label} ➔ ${to.emoji} ${to.label}`,
-                moodFrom: from,
-                moodTo: to,
-                activity: j.activityLabel || activeState.activity,
-                duration: j.totalMin,
-                stages: j.stages,
-                userId: currentUserId,
-                userName: userName || 'Người nghe',
-              }),
-            });
-          } catch (err) {
-            console.error('Lỗi tự động lưu hành trình vào CSDL:', err);
-          }
-        }, 500);
-        return prev;
-      });
-    }, 600);
+            activity: j.activityLabel || activeState.activity,
+            duration: j.totalMin,
+            stages: j.stages,
+            userId: currentUserId,
+            userName: userName || 'Người nghe',
+          }),
+        });
+      } catch (err) {
+        console.error('Lỗi tự động lưu hành trình vào CSDL:', err);
+      }
+    }, 3500);
   };
 
   const handlePlayTrack = (track: Track, stage?: Stage, stageIndex?: number) => {
@@ -301,8 +352,20 @@ export default function MoodFlowMain() {
       activity: parsed.activity,
       duration: parsed.duration,
     };
-    setState(next);
-    triggerGenerateJourney(next);
+    triggerGenerateJourney(next, parsed.music);
+  };
+
+  const openSavedJourney = (record: Parameters<typeof restoreJourney>[0]) => {
+    const selected = restoreJourney(record);
+    setJourney(selected);
+    setPage('journey');
+    const first = selected.stages[0]?.tracks[0];
+    if (first) {
+      setNowPlaying(first);
+      setStageInfo({ index: 0, total: selected.stages.length, title: selected.stages[0].title });
+      setPlaying(true);
+      audioSynth.play();
+    }
   };
 
   // Switch page content
@@ -321,8 +384,8 @@ export default function MoodFlowMain() {
       case 'journey':
         return (
           <JourneyPage
+            key={journeyVersion}
             journey={journey}
-            state={state}
             onPlayTrack={handlePlayTrack}
           />
         );
@@ -334,28 +397,14 @@ export default function MoodFlowMain() {
         return (
           <MyMusicPage
             onPlayTrack={handlePlayTrack}
-            onSelectJourney={(selectedJ) => {
-              setJourney(selectedJ);
-              setPage('journey');
-              const first = selectedJ.stages?.[0]?.tracks?.[0];
-              if (first) {
-                handlePlayTrack(first, selectedJ.stages[0], 0);
-              }
-            }}
+            onSelectJourney={openSavedJourney}
             onGoToHome={() => setPage('home')}
           />
         );
       case 'community':
         return (
           <CommunityPage
-            onSelectJourney={(selectedJ) => {
-              setJourney(selectedJ);
-              setPage('journey');
-              const first = selectedJ.stages?.[0]?.tracks?.[0];
-              if (first) {
-                handlePlayTrack(first, selectedJ.stages[0], 0);
-              }
-            }}
+            onSelectJourney={openSavedJourney}
             userId={userId}
             userName={userName}
             userRole={userRole}
@@ -382,7 +431,7 @@ export default function MoodFlowMain() {
       default:
         return null;
     }
-  }, [page, state, journey, userName, playing]);
+  }, [journeyVersion, page, state, journey, userName, playing]);
 
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
   const [logoutPending, setLogoutPending] = useState(false);
@@ -500,8 +549,9 @@ export default function MoodFlowMain() {
       {/* Generating 5-Step Animation Modal */}
       {isGenerating && (
         <GeneratingModal
+          assistantScan={scanMood !== null}
           stepIndex={generationStep}
-          currentMood={currentMood}
+          currentMood={scanMood ? moodById(scanMood) : currentMood}
         />
       )}
 

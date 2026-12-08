@@ -1,31 +1,24 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, Track, moodById } from '@/constants/moodflow';
+import { COLORS, Track } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
 import MusicCard from '@/components/moodflow/journey/MusicCard';
 import { Journey, Stage, fmtMin } from '@/services/journey-generator';
 
 interface JourneyPageProps {
   journey: Journey | null;
-  state: {
-    moodFrom: string;
-    moodTo: string;
-  };
   onPlayTrack: (track: Track, stage: Stage, stageIndex: number) => void;
 }
 
 export default function JourneyPage({
   journey,
-  state,
   onPlayTrack,
 }: JourneyPageProps) {
   const [saved, setSaved] = useState(true);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const from = moodById(state.moodFrom);
-  const to = moodById(state.moodTo);
 
   if (!journey) {
     return (
@@ -33,12 +26,14 @@ export default function JourneyPage({
         <Icon name="sparkles" size={32} color={COLORS.faint} />
         <Text style={styles.emptyTitle}>Chưa có hành trình nào</Text>
         <Text style={styles.emptySub}>
-          Quay lại Trang chủ, chọn tâm trạng và nhấn "Tạo Music Journey của tôi"
+          Quay lại Trang chủ, chọn tâm trạng và nhấn “Tạo Music Journey của tôi”
           để bắt đầu.
         </Text>
       </View>
     );
   }
+
+  const { moodFrom: from, moodTo: to } = journey;
 
   const handlePlayAll = () => {
     // Phát bài đầu tiên của giai đoạn đầu tiên
@@ -93,7 +88,7 @@ export default function JourneyPage({
           title: `${from.emoji} ${from.label} ➔ ${to.emoji} ${to.label}`,
           moodFrom: from,
           moodTo: to,
-          activity: journey.activityLabel || state.moodFrom,
+          activity: journey.activityLabel,
           duration: journey.totalMin,
           stages: journey.stages,
           userId: currentUserId,
@@ -145,7 +140,7 @@ export default function JourneyPage({
             <>
               <View style={styles.metaDot} />
               <View style={styles.metaItem}>
-                <Text style={styles.metaText}>Mục tiêu: {journey.activityLabel}</Text>
+                <Text style={styles.metaText}>Hoạt động: {journey.activityLabel}</Text>
               </View>
             </>
           ) : null}
