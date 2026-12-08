@@ -5,11 +5,15 @@ import {
   JOURNEY_4_STAGES,
   TRACK_POOL,
   ACTIVITIES,
+  ActivityId,
+  DurationMinutes,
+  StageKey,
 } from '@/constants/moodflow';
-import type { MusicPreferences } from './ai-prompt-parser';
+import type { DNARecommendationPreferences } from '@/services/dna-service';
+import { selectionKey } from './track-selection';
 
 export interface Stage {
-  key: string;
+  key: StageKey;
   emoji: string;
   title: string;
   subtitle: string;
@@ -20,18 +24,29 @@ export interface Stage {
 }
 
 export interface Journey {
+  id?: string;
+  title?: string;
+  moodFromId?: string;
+  moodToId?: string;
   stages: Stage[];
   totalMin: number;
   moodFrom: Mood;
   moodTo: Mood;
   activityLabel: string;
+  activityId?: ActivityId;
+  saveStatus?: 'saving' | 'saved' | 'error';
+  saveError?: string;
+  isPublic?: boolean;
+  shareVersion?: number;
 }
 
 export function fmtMin(total: number): string {
-  const h = Math.floor(total / 60);
-  const m = Math.round(total % 60);
-  if (h > 0) return `${h} giờ ${m > 0 ? m + ' phút' : ''}`.trim();
-  return `${m} phút`;
+  const totalSeconds = Math.round(total * 60);
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  return [h && `${h} giờ`, m && `${m} phút`, s && `${s} giây`]
+    .filter(Boolean).join(' ') || '0 phút';
 }
 
 /**
@@ -39,7 +54,7 @@ export function fmtMin(total: number): string {
  */
 export function reasonFor(
   track: Track,
-  activityId: string,
+  activityId: ActivityId,
   moodFrom: Mood,
   moodTo: Mood,
   stageIndex: number
@@ -82,31 +97,69 @@ function rankAssistantTracks(pool: Track[], energy: number, music: MusicPreferen
 export function generateJourney(params: {
   moodFrom: Mood;
   moodTo: Mood;
-  activity: string;
-  duration: number;
-  assistantMusic?: MusicPreferences;
+  activity: ActivityId;
+  duration: DurationMinutes;
+  tracks?: Track[];
+  trackPool?: Record<string, Track[]>;
+  preferences?: DNARecommendationPreferences;
+  recentTrackIds?: string[];
+  random?: () => number;
 }): Journey {
-  const { moodFrom, moodTo, activity, duration } = params;
+  const { moodFrom, moodTo, activity, duration, trackPool = TRACK_POOL, preferences,
+    recentTrackIds = [], random = Math.random } = params;
+  const totalSeconds = duration * 60;
+  const activityConfig = ACTIVITIES.find((item) => item.id === activity)!;
+  const catalog = params.tracks?.filter((track) => track.id);
+  const matching = catalog?.filter((track) => track.bpm !== undefined
+    && track.bpm >= activityConfig.bpmRange[0] && track.bpm <= activityConfig.bpmRange[1]);
+  const hasCustomizedPreferences =
+    preferences !== undefined &&
+    (preferences.energyOffset !== 0 ||
+      preferences.tempoOffset !== 0 ||
+      preferences.vocalPreference !== 50);
   let t = 0;
+  const used = new Set<string>();
+  const recent = new Set(recentTrackIds);
 
   let cumulativeShare = 0;
   const stages: Stage[] = JOURNEY_4_STAGES.map((tpl, i) => {
-    cumulativeShare += tpl.share;
-    const stageEnd = i === JOURNEY_4_STAGES.length - 1 ? duration : Math.round(duration * cumulativeShare);
-    const stageMin = stageEnd - t;
+    const stageSeconds = i === JOURNEY_4_STAGES.length - 1
+      ? totalSeconds - t
+      : Math.round(totalSeconds * tpl.share);
+    const stageMin = stageSeconds / 60;
     const start = t;
-    t += stageMin;
-    const stagePool = TRACK_POOL[tpl.pool] || TRACK_POOL.acknowledge;
-    // Theo bốn mốc chuyển năng lượng đang hiển thị trong JourneyLine.
-    const progress = [0, 0.35, 0.75, 1][i];
-    const energy = Math.round(moodFrom.targetEnergy + (moodTo.targetEnergy - moodFrom.targetEnergy) * progress);
-    const pool = params.assistantMusic ? rankAssistantTracks(stagePool, energy, params.assistantMusic) : stagePool;
+    t += stageSeconds;
+    const source = catalog?.length
+      ? (matching?.length ? matching : catalog)
+      : trackPool[tpl.pool]?.length ? trackPool[tpl.pool] : Object.values(trackPool).flat();
+    const pool = [...new Map(source.map(track => [selectionKey(track), track])).values()];
     
     // Mỗi giai đoạn chọn từ 1 đến 2 bài hát phù hợp thời lượng
-    const trackCount = Math.max(1, Math.min(pool.length, Math.round(stageMin / 10)));
+    const trackCount = Math.min(pool.length, Math.max(1, Math.round(stageMin / 10)));
+
+    const stageProgress = i / Math.max(JOURNEY_4_STAGES.length - 1, 1);
+    const targetEnergy = Math.min(100, Math.max(0,
+      moodFrom.targetEnergy +
+      (moodTo.targetEnergy - moodFrom.targetEnergy) * stageProgress +
+      (preferences?.energyOffset ?? 0)
+    ));
+    const targetTempo = Math.min(
+      160,
+      Math.max(40, 60 + targetEnergy * 0.7 + (preferences?.tempoOffset ?? 0))
+    );
+    const rankedPool = pool.map(track => ({ track,
+      used: Number(used.has(selectionKey(track))),
+      recent: Number(recent.has(selectionKey(track))),
+      score: hasCustomizedPreferences && preferences
+        ? preferenceScore(track, targetEnergy, targetTempo, preferences)
+        : catalog?.length ? -Math.abs(track.energy - targetEnergy) : 0,
+      tie: random(),
+    })).sort((a, b) => a.used - b.used || a.recent - b.recent || b.score - a.score || a.tie - b.tie)
+      .map(({ track }) => track);
 
     const tracks: Track[] = Array.from({ length: trackCount }, (_, idx) => {
-      const base = pool[idx % pool.length];
+      const base = rankedPool[idx % rankedPool.length];
+      used.add(selectionKey(base));
       return {
         ...base,
         mood: i === 0 ? moodFrom.label : moodTo.label,
@@ -124,9 +177,9 @@ export function generateJourney(params: {
       emoji: tpl.emoji,
       title: tpl.title,
       subtitle: tpl.subtitle,
-      range: `${fmtMin(start)} – ${fmtMin(t)}`,
-      startMin: start,
-      endMin: t,
+      range: `${fmtMin(start / 60)} – ${fmtMin(t / 60)}`,
+      startMin: start / 60,
+      endMin: t / 60,
       tracks,
     };
   });
@@ -134,32 +187,33 @@ export function generateJourney(params: {
   const act = ACTIVITIES.find((a) => a.id === activity);
 
   return {
+    moodFromId: moodFrom.id,
+    moodToId: moodTo.id,
     stages,
-    totalMin: t,
+    totalMin: t / 60,
     moodFrom,
     moodTo,
     activityLabel: act ? act.label : 'Tự do',
+    activityId: activity,
   };
 }
 
-/** Community shares and library records use the backend's snake_case fields. */
-export function restoreJourney(record: {
-  mood_from?: string;
-  mood_to?: string;
-  moodFrom?: Mood | string;
-  moodTo?: Mood | string;
-  activity?: string;
-  activityLabel?: string;
-  duration_minutes?: number;
-  totalMin?: number;
-  stages?: Stage[];
-}): Journey {
-  const moodId = (value?: Mood | string) => typeof value === 'string' ? value : value?.id;
-  const moodFrom = moodById(record.mood_from ?? moodId(record.moodFrom) ?? 'deep_focus');
-  const moodTo = moodById(record.mood_to ?? moodId(record.moodTo) ?? 'calm_unwind');
-  const activity = record.activityLabel || record.activity || 'deep_work';
-  const activityLabel = ACTIVITIES.find(item => item.id === activity)?.label ?? activity;
-  const totalMin = record.duration_minutes || record.totalMin || 30;
-  const stages = record.stages ?? generateJourney({ moodFrom, moodTo, activity, duration: totalMin }).stages;
-  return { moodFrom, moodTo, activityLabel, totalMin, stages };
+function preferenceScore(
+  track: Track,
+  targetEnergy: number,
+  targetTempo: number,
+  preferences: DNARecommendationPreferences
+): number {
+  const energyMatch = 1 - Math.min(1, Math.abs(track.energy - targetEnergy) / 100);
+  const tempoMatch =
+    track.bpm === undefined
+      ? 0.5
+      : 1 - Math.min(1, Math.abs(track.bpm - targetTempo) / 120);
+  const vocalMatch =
+    track.vocal === undefined
+      ? 0.5
+      : 1 -
+        Math.abs((track.vocal ? 100 : 0) - preferences.vocalPreference) / 100;
+
+  return energyMatch * 0.3 + tempoMatch * 0.25 + vocalMatch * 0.45;
 }

@@ -5,7 +5,7 @@ import {
   StyleSheet,
   Pressable,
   ActivityIndicator,
-  ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, moodById } from '@/constants/moodflow';
@@ -15,6 +15,7 @@ import HourlyAreaChart from '@/components/moodflow/statistics/HourlyAreaChart';
 import WeeklyBarChart from '@/components/moodflow/statistics/WeeklyBarChart';
 import DonutChart from '@/components/moodflow/music-dna/DonutChart';
 import SessionFeedbackModal from '@/components/moodflow/statistics/SessionFeedbackModal';
+import { getJourneyStatistics } from '@/services/journey-service';
 
 interface StatisticsPageProps {
   userId?: string;
@@ -27,9 +28,12 @@ export default function StatisticsPage({
   userName = 'Người nghe',
   currentJourney,
 }: StatisticsPageProps) {
+  const { width } = useWindowDimensions();
+  const compact = width < 700;
   const [loading, setLoading] = useState<boolean>(true);
   const [statsData, setStatsData] = useState<any>(null);
   const [feedbackModalOpen, setFeedbackModalOpen] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Màu sắc phân bổ Mood chuẩn
   const DONUT_COLORS = ['#22D3EE', '#8B5CF6', '#F43F5E', '#F59E0B', '#10B981'];
@@ -37,13 +41,11 @@ export default function StatisticsPage({
   const fetchStats = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`http://localhost:5000/api/stats?userId=${userId}`);
-      const json = await res.json();
-      if (json.success && json.data) {
-        setStatsData(json.data);
-      }
+      setError(null);
+      setStatsData(await getJourneyStatistics());
     } catch (err) {
-      console.error('Lỗi tải thống kê:', err);
+      setStatsData(null);
+      setError(err instanceof Error ? err.message : 'Không tải được thống kê.');
     } finally {
       setLoading(false);
     }
@@ -53,11 +55,21 @@ export default function StatisticsPage({
     fetchStats();
   }, [userId]);
 
+  if (error) {
+    return (
+      <View style={styles.container}>
+        <SectionTitle title="Thống kê Sức khỏe Tinh thần" />
+        <Text style={{ color: COLORS.danger }}>{error}</Text>
+        <Pressable onPress={fetchStats}><Text style={{ color: COLORS.text }}>Thử lại</Text></Pressable>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
       {/* Header Row */}
-      <View style={styles.topHeaderRow}>
-        <View style={{ flex: 1 }}>
+      <View style={[styles.topHeaderRow, compact && styles.topHeaderRowCompact]}>
+        <View style={!compact && styles.headerTitle}>
           <SectionTitle
             title="Thống kê Sức khỏe Tinh thần"
             subtitle={`Toàn cảnh hành trình âm nhạc và mức độ phục hồi cảm xúc của bạn.`}
@@ -139,8 +151,8 @@ export default function StatisticsPage({
           </View>
 
           {/* Hourly Area Chart + Mood Donut */}
-          <View style={styles.chartsRow}>
-            <View style={[styles.chartCard, { flex: 1.3 }]}>
+          <View style={[styles.chartsRow, compact && styles.chartsRowCompact]}>
+            <View style={[styles.chartCard, !compact && styles.chartColumn, !compact && styles.hourlyChart]}>
               <View style={styles.chartHeader}>
                 <Text style={styles.chartTitle}>THỜI GIAN NGHE THEO KHUNG GIỜ SINH HỌC</Text>
                 <Text style={styles.chartSubtitle}>Biểu đồ sóng năng lượng theo các mốc trong ngày</Text>
@@ -148,7 +160,7 @@ export default function StatisticsPage({
               <HourlyAreaChart data={statsData?.hourlyActivity || []} />
             </View>
 
-            <View style={[styles.chartCard, { flex: 1 }]}>
+            <View style={[styles.chartCard, !compact && styles.chartColumn]}>
               <View style={styles.chartHeader}>
                 <Text style={styles.chartTitle}>PHÂN BỔ SẮC THÁI CẢM XÚC</Text>
                 <Text style={styles.chartSubtitle}>Tỷ lệ các trạng thái tâm lý bạn hướng đến</Text>
@@ -214,7 +226,7 @@ export default function StatisticsPage({
                       </View>
 
                       {e.feedback_note ? (
-                        <Text style={styles.evalNoteText}>"{e.feedback_note}"</Text>
+                        <Text style={styles.evalNoteText}>“{e.feedback_note}”</Text>
                       ) : null}
                     </View>
                   );
@@ -254,6 +266,11 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 8,
   },
+  topHeaderRowCompact: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+  },
+  headerTitle: { flex: 1 },
   feedbackBtnWrap: {
     borderRadius: 12,
     overflow: 'hidden',
@@ -329,8 +346,16 @@ const styles = StyleSheet.create({
     gap: 18,
     marginBottom: 18,
   },
-  chartCard: {
+  chartsRowCompact: {
+    flexDirection: 'column',
+    flexWrap: 'nowrap',
+  },
+  chartColumn: {
     minWidth: 320,
+    flex: 1,
+  },
+  hourlyChart: { flex: 1.3 },
+  chartCard: {
     backgroundColor: COLORS.surface2,
     borderWidth: 1,
     borderColor: COLORS.border,

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, NAV_ITEMS, Mood, moodById } from '@/constants/moodflow';
+import { COLORS, NAV_ITEMS, Mood, moodById, NavItem } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
 
 interface SidebarProps {
@@ -11,6 +11,7 @@ interface SidebarProps {
   setCollapsed: (c: boolean) => void;
   currentMood: Mood;
   userName: string;
+  items?: NavItem[];
   onLogout?: () => void;
 }
 
@@ -21,8 +22,10 @@ export default function Sidebar({
   setCollapsed,
   currentMood,
   userName,
+  items = NAV_ITEMS,
   onLogout,
 }: SidebarProps) {
+  const hasSettings = items.some(({ id }) => id === 'settings');
   return (
     <View style={[styles.aside, { width: collapsed ? 76 : 232 }]}>
       {/* Brand Header */}
@@ -61,7 +64,7 @@ export default function Sidebar({
 
       {/* Navigation Items */}
       <View style={styles.navList}>
-        {NAV_ITEMS.map((item) => {
+        {items.map((item) => {
           const active = page === item.id;
           return (
             <Pressable
@@ -106,14 +109,14 @@ export default function Sidebar({
       </View>
 
       {/* User Footer */}
-      <View
+      {hasSettings && <View
         style={[
           styles.footer,
           { justifyContent: collapsed ? 'center' : 'flex-start' },
         ]}
       >
         <LinearGradient
-          colors={moodById('dreamy').colors}
+          colors={moodById('night_serenade').colors}
           style={styles.userAvatar}
         >
           <Text style={styles.userInitial}>
@@ -149,7 +152,7 @@ export default function Sidebar({
             )}
           </View>
         )}
-      </View>
+      </View>}
     </View>
   );
 }
