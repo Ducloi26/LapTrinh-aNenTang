@@ -41,7 +41,6 @@ const MOOD_LABELS = {
   night_serenade: 'Giai điệu đêm khuya',
 };
 const isMoodId = (value) => typeof value === 'string' && Object.hasOwn(MOOD_LABELS, value);
-const DURATIONS = new Set([15, 30, 45, 60]);
 const PORT = process.env.PORT || 5000;
 
 // 3. Middlewares
@@ -66,7 +65,8 @@ app.use((req, res, next) => {
   res.on('finish', () => {
     const duration = Date.now() - start;
     const statusColor = res.statusCode >= 400 ? '❌' : '✅';
-    console.log(`${statusColor} [${new Date().toLocaleTimeString('vi-VN')}] ${req.method} ${req.originalUrl} - ${res.statusCode} (${duration}ms)`);
+    const route = req.originalUrl.startsWith('/api/ai/') ? req.originalUrl.split('?')[0] : req.originalUrl;
+    console.log(`${statusColor} [${new Date().toLocaleTimeString('vi-VN')}] ${req.method} ${route} - ${res.statusCode} (${duration}ms)`);
   });
   next();
 });
@@ -427,6 +427,7 @@ app.get('/api/activities', async (req, res) => {
  * Lấy danh sách bài hát và đặc trưng âm nhạc
  */
 app.get('/api/tracks', journeyHandlers.tracks);
+app.use('/api/ai', require('./modules/ai/routes.cjs').createAIRouter({ config, database: serverDatabase, serverAuth }));
 
 require('./modules/music')(app, { admin: serverDatabase, config, requireActor: async (req) => {
   const actor = req.actor || await serverAuth.authenticate(/^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1]);
@@ -663,7 +664,7 @@ app.post('/api/feedback', asyncRoute(async (req, res) => {
     return res.status(400).json({ success: false, error: 'Vui lòng chọn tâm trạng sau khi nghe và số sao đánh giá.' });
   }
 
-  if (!isMoodId(initialMood) || !isMoodId(moodAfter) || !DURATIONS.has(duration)) {
+  if (!isMoodId(initialMood) || !isMoodId(moodAfter) || !Number.isSafeInteger(duration) || duration < 5 || duration > 240) {
     return res.status(400).json({ success: false, error: 'Tâm trạng hoặc thời lượng đánh giá không hợp lệ.' });
   }
 
@@ -671,7 +672,7 @@ app.post('/api/feedback', asyncRoute(async (req, res) => {
     id: 'eval-' + crypto.randomUUID().substring(0, 8),
     user_id: userId || 'guest',
     journey_id: journeyId || null,
-    journey_title: journeyTitle || 'Hành trình trị liệu cá nhân',
+    journey_title: journeyTitle || 'Hành trình âm nhạc cá nhân',
     mood_before: initialMood,
     mood_after: moodAfter,
     rating: Number(rating) || 5,

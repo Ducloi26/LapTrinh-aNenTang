@@ -45,6 +45,9 @@ class Query {
       return { data: matches, error: null };
     }
     if (this.operation === 'insert') {
+      if (this.table === 'user_favorites' && rows.some(row => row.user_id === this.value.user_id && row.track_id === this.value.track_id)) {
+        return { data: null, error: { code: '23505' } };
+      }
       rows.push(this.value);
       return { data: this.value, error: null };
     }
@@ -140,4 +143,18 @@ test('favorite toggle validates catalog tracks and records the actor as owner', 
     body: { track: { id: trackId }, user_id: other },
   }, response());
   assert.deepEqual(db.rows.user_favorites[0], { user_id: owner, track_id: trackId });
+});
+
+test('explicit favorite add is idempotent across concurrent requests and retains another user’s row', async () => {
+  const { db, handlers } = setup();
+  db.rows.user_favorites = [{ user_id: other, track_id: trackId }];
+  const req = { actor: { user: { id: owner } }, body: { track: { id: trackId }, liked: true } };
+  const responses = [response(), response()];
+  await Promise.all(responses.map(res => handlers.toggleFavorite(req, res)));
+  assert.ok(responses.every(res => res.body.success && res.body.liked));
+  const repeated = response();
+  await handlers.toggleFavorite(req, repeated);
+  assert.deepEqual(repeated.body, { success: true, liked: true });
+  assert.deepEqual(db.rows.user_favorites, [{ user_id: other, track_id: trackId }, { user_id: owner, track_id: trackId }]);
+  assert.equal(db.calls.some(call => call.operation === 'delete'), false);
 });

@@ -13,6 +13,7 @@ interface JourneyPageProps {
   readOnly?: boolean;
   onPlayTrack: (track: Track, stage: Stage, stageIndex: number) => void;
   onJourneyChange: (journey: Journey) => void;
+  onReplaceTrack?: (stageIndex: number, trackIndex: number) => Promise<void>;
 }
 
 export default function JourneyPage({
@@ -20,9 +21,11 @@ export default function JourneyPage({
   readOnly = false,
   onPlayTrack,
   onJourneyChange,
+  onReplaceTrack,
 }: JourneyPageProps) {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState(false);
   const saved = !!journey?.id;
 
   if (!journey) {
@@ -50,7 +53,7 @@ export default function JourneyPage({
   };
 
   const handleToggleSave = async () => {
-    if (readOnly || saving || journey.saveStatus === 'saving') return;
+    if (readOnly || saving || replacing || journey.saveStatus === 'saving') return;
     setSaving(true);
     setFeedback(null);
     try {
@@ -68,6 +71,14 @@ export default function JourneyPage({
       setSaving(false);
     }
   };
+  const replace = async (stage: number, track: number) => {
+    if (!onReplaceTrack || replacing || saving) return;
+    setReplacing(true);
+    setFeedback(null);
+    try { await onReplaceTrack(stage,track); }
+    catch (error) { setFeedback(error instanceof Error ? error.message : 'Chưa đổi được bài.'); }
+    finally { setReplacing(false); }
+  };
 
   return (
     <View style={styles.container}>
@@ -79,7 +90,7 @@ export default function JourneyPage({
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerBadge}>
-          <Text style={styles.headerBadgeText}>HÀNH TRÌNH 4 GIAI ĐOẠN KHOA HỌC</Text>
+          <Text style={styles.headerBadgeText}>HÀNH TRÌNH 4 GIAI ĐOẠN</Text>
         </View>
 
         <Text style={styles.title}>
@@ -94,6 +105,9 @@ export default function JourneyPage({
             <Text style={styles.metaText}>{fmtMin(journey.totalMin)}</Text>
           </View>
           <View style={styles.metaDot} />
+          {journey.actualSeconds !== undefined && <View style={styles.metaItem}>
+            <Text style={styles.metaText}>Nhạc đã chọn {fmtMin(journey.actualSeconds / 60)}</Text>
+          </View>}
           <View style={styles.metaItem}>
             <Text style={styles.metaText}>4 giai đoạn chuyển hóa</Text>
           </View>
@@ -124,7 +138,7 @@ export default function JourneyPage({
           {!readOnly && (
             <Pressable
               onPress={handleToggleSave}
-              disabled={saving || journey.saveStatus === 'saving'}
+              disabled={saving || replacing || journey.saveStatus === 'saving'}
               style={[styles.saveBtn, saved && styles.saveBtnActive]}
             >
               <Icon name="bookmark" size={14} color={saved ? '#22D3EE' : COLORS.text} />
@@ -173,12 +187,13 @@ export default function JourneyPage({
             {/* Tracks */}
             <View style={styles.trackList}>
               {stage.tracks.map((t, ti) => (
-                <MusicCard
-                  key={ti}
-                  track={t}
-                  readOnly={readOnly}
-                  onPlay={() => onPlayTrack(t, stage, i)}
-                />
+                <View key={`${t.id ?? t.title}-${ti}`}>
+                  <MusicCard track={t} readOnly={readOnly} onPlay={() => onPlayTrack(t, stage, i)} />
+                  {onReplaceTrack && !saved && <Pressable accessibilityRole="button" disabled={replacing || saving}
+                    accessibilityLabel={`Đổi bài ${t.title}`} onPress={() => void replace(i,ti)} style={styles.replaceBtn}>
+                    <Text style={{color:COLORS.ok}}>Đổi bài</Text>
+                  </Pressable>}
+                </View>
               ))}
             </View>
           </View>
@@ -189,6 +204,7 @@ export default function JourneyPage({
 }
 
 const styles = StyleSheet.create({
+  replaceBtn: { alignSelf:'flex-start', paddingHorizontal:12, paddingVertical:8 },
   container: {
     maxWidth: 760,
     alignSelf: 'center',

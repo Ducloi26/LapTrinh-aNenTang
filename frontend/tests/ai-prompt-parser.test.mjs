@@ -43,6 +43,17 @@ test('buồn ngủ là trạng thái, ưu tiên hoạt động người dùng mu
   assert.notEqual(parsePrompt('Mệt, không muốn ngủ mà muốn tập trung').activity, 'sleep');
 });
 
+test('phân biệt nhập ngũ với ngủ khi chạy trợ lý cục bộ', () => {
+  for (const text of ['Sắp đi nhập ngũ', 'sap di nhap ngu', 'Sắp đi nhập ngủ']) {
+    const result = parsePrompt(text);
+    assert.ok(result.defaults.includes('mood'), text);
+    assert.ok(result.defaults.includes('activity'), text);
+  }
+  assert.equal(parsePrompt('Sắp đi ngủ').activity, 'sleep');
+  assert.equal(parsePrompt('Sắp nhập ngũ, muốn nghe nhạc để dễ ngủ').activity, 'sleep');
+  assert.equal(parsePrompt('Lấy tinh thần').goal, 'energy_boost');
+});
+
 test('không gán tâm trạng đã bị người dùng phủ định', () => {
   const result = parsePrompt('Mình không buồn, chỉ muốn tập trung');
   assert.ok(result.defaults.includes('mood'));

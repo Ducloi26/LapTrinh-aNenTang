@@ -51,6 +51,7 @@ interface PlayerContextValue {
   setVolume: (volume: number) => void;
   seekTo: (seconds: number) => void;
   playTrack: (track: Track, stageInfo?: PlayerStageInfo | null, queue?: PlayerQueueEntry[], queueIndex?: number) => void;
+  enqueueTracks: (tracks: Track[]) => void;
   previousTrack: () => void;
   nextTrack: () => void;
   initializeLibrary: (tracks: Track[], playbackOwner: string | null) => (() => void) | undefined;
@@ -92,6 +93,7 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
   const [volume, setVolumeState] = useState(0.55);
   const [error, setError] = useState<string | null>(null);
   const queueRef = useRef(queue);
+  const initialLibraryQueue = useRef(false);
   const indexRef = useRef(0);
   const wantsPlay = useRef(false);
   const request = useRef(0);
@@ -350,10 +352,26 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
 
   const playTrack = useCallback((track: Track, stageInfo: PlayerStageInfo | null = null, entries?: PlayerQueueEntry[], index = 0) => {
     const nextQueue = entries?.length ? entries : [{ track, stageInfo }];
+    initialLibraryQueue.current = false;
     queueRef.current = nextQueue;
     setQueue(nextQueue);
     void loadEntry(Math.max(0, Math.min(nextQueue.length - 1, index)), true);
   }, [loadEntry]);
+
+  const enqueueTracks = useCallback((tracks: Track[]) => {
+    const existing = initialLibraryQueue.current ? queueRef.current.slice(0, indexRef.current + 1) : queueRef.current;
+    const keys = new Set(existing.slice(indexRef.current).map(entry => selectionKey(entry.track)));
+    const additions = tracks.flatMap(track => {
+      const key = selectionKey(track);
+      if (keys.has(key)) return [];
+      keys.add(key);
+      return [{ track, stageInfo: null }];
+    });
+    if (!additions.length) return;
+    initialLibraryQueue.current = false;
+    queueRef.current = [...existing, ...additions];
+    setQueue(queueRef.current);
+  }, []);
 
   const initializeLibrary = useCallback((tracks: Track[], playbackOwner: string | null) => {
     if (resumeStore.setOwner(playbackOwner)) {
@@ -362,6 +380,7 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
       pendingLoad.current = null;
       restored.current = null;
       queueRef.current = [];
+      initialLibraryQueue.current = false;
       indexRef.current = 0;
       service.stop();
       setQueue([]);
@@ -384,6 +403,7 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
       }
       const entries = tracks.map((track) => ({ track, stageInfo: { index: 0, total: 1, title: 'Thư viện' } }));
       queueRef.current = entries;
+      initialLibraryQueue.current = true;
       indexRef.current = Math.max(0, index);
       setQueue(entries);
       setCurrentIndex(indexRef.current);
@@ -403,8 +423,8 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
     catalogRevision, recentTrackIds,
     startGuestSession, guestSessionLoading, guestSessionError,
     queueEndCount, analysisStatus,
-    setPreset, setVolume, seekTo, playTrack, previousTrack, nextTrack, initializeLibrary,
-  }), [localPreview, queue, currentIndex, status, presetId, volume, error, play, pause, togglePlay, stop, setPreset, setVolume, seekTo, playTrack, previousTrack, nextTrack, initializeLibrary, historyError, importError, catalogRevision, recentTrackIds, historyEnabled, historyRevision, retryHistory, startGuestSession, guestSessionLoading, guestSessionError, queueEndCount, analysisStatus]);
+    setPreset, setVolume, seekTo, playTrack, enqueueTracks, previousTrack, nextTrack, initializeLibrary,
+  }), [localPreview, queue, currentIndex, status, presetId, volume, error, play, pause, togglePlay, stop, setPreset, setVolume, seekTo, playTrack, enqueueTracks, previousTrack, nextTrack, initializeLibrary, historyError, importError, catalogRevision, recentTrackIds, historyEnabled, historyRevision, retryHistory, startGuestSession, guestSessionLoading, guestSessionError, queueEndCount, analysisStatus]);
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }

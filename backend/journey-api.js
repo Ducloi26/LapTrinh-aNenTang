@@ -1,4 +1,5 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const { trackSeconds } = require('./modules/ai/journey-engine.cjs');
 const STAGES = [
   ['acknowledge', '🌊', 'Khởi đầu & Thấu cảm', 0.2],
   ['transition', '🍃', 'Chuyển tiếp', 0.3],
@@ -39,10 +40,11 @@ function journeyFromRow(row, tracks) {
     };
   });
   const allTracks = stages.flatMap((stage) => stage.tracks);
+  const actualSeconds = allTracks.reduce((sum, track) => sum + trackSeconds(track), 0);
   return {
     id: row.id, title: row.title, user_id: row.user_id,
     mood_from: row.mood_from, mood_to: row.mood_to, activity: row.activity,
-    duration_minutes: row.duration_min, created_at: row.created_at,
+    duration_minutes: row.duration_min, actual_seconds: actualSeconds, created_at: row.created_at,
     is_public: row.is_public === true, share_version: row.share_version, updated_at: row.updated_at,
     avg_bpm: allTracks.length ? Math.round(allTracks.reduce((sum, track) => sum + track.bpm, 0) / allTracks.length) : 0,
     unavailable_track_count: (row.journey_tracks || []).length - allTracks.length,
@@ -187,20 +189,31 @@ function createJourneyHandlers({ database, verifyToken, databaseForExpressUser, 
     },
     async tracks(req, res) {
       if (!database) return res.status(503).json({ success: false, error: 'Chưa cấu hình kết nối database.' });
+      const after = req.query?.after;
+      const limit = req.query?.limit === undefined ? 200 : Number(req.query.limit);
+      if (after !== undefined && (typeof after !== 'string' || !UUID.test(after))
+        || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
+        return res.status(400).json({success:false,error:'Phân trang kho nhạc không hợp lệ.'});
+      }
       try {
-        const { data, error } = await database.from('tracks').select(TRACK_SELECT).is('deleted_at', null).order('id').limit(200);
+        let query = database.from('tracks').select(TRACK_SELECT).is('deleted_at', null).order('id');
+        if (after) query = query.gt('id',after);
+        const { data, error } = await query.limit(limit);
         if (error) throw error;
         const tracks = (data || []).map(trackFromRow);
-        return res.json({ success: true, data: tracks, count: tracks.length });
+        return res.json({ success: true, data: tracks, count: tracks.length,
+          nextCursor: tracks.length === limit ? tracks.at(-1).id : null });
       } catch (error) { return fail(res, error, 'catalog_read'); }
     },
 
     async save(req, res, { forcePrivate = false } = {}) {
       const body = req.body || {};
-      const { moodFrom, moodTo, activity, duration, stages } = body;
+      const { moodFrom, moodTo, activity, duration, stages, timingMode } = body;
+      const validDuration = timingMode === 'recordings' ? Number.isSafeInteger(duration) && duration >= 5 && duration <= 240
+        : timingMode === undefined && [15,30,45,60].includes(duration);
       if (!isMoodId(moodFrom?.id) || !isMoodId(moodTo?.id)
         || !['deep_work', 'meditation', 'workout', 'sleep'].includes(activity)
-        || ![15, 30, 45, 60].includes(duration) || !Array.isArray(stages) || stages.length !== 4
+        || !validDuration || !Array.isArray(stages) || stages.length !== 4
         || stages.some((stage, index) => stage?.key !== STAGES[index][0]
           || !Array.isArray(stage.tracks) || stage.tracks.length < 1 || stage.tracks.length > 50
           || stage.tracks.some((track) => !UUID.test(track?.id || '')))

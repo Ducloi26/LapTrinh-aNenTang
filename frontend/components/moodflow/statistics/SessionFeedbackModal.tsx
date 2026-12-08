@@ -10,7 +10,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, MOODS, MoodId, isMoodId, isDurationMinutes, moodById } from '@/constants/moodflow';
+import { COLORS, MOODS, MoodId, isMoodId, moodById } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
 
 import { request } from '@/services/api-client';
@@ -49,7 +49,8 @@ export default function SessionFeedbackModal({
   const initialMood = journey?.moodFrom?.id ?? journey?.mood_from;
   const moodBefore = isMoodId(initialMood) ? initialMood : 'deep_focus';
   const initialDuration = journey?.totalMin ?? journey?.duration_min ?? journey?.duration_minutes;
-  const durationMinutes = isDurationMinutes(initialDuration) ? initialDuration : 30;
+  const durationMinutes = typeof initialDuration === 'number' && Number.isSafeInteger(initialDuration)
+    && initialDuration >= 5 && initialDuration <= 240 ? initialDuration : 30;
   const beforeMoodObj = moodById(moodBefore);
   const scope = React.useRef<AbortController | null>(null);
   const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -83,7 +84,7 @@ export default function SessionFeedbackModal({
         signal,
         body: JSON.stringify({
           journeyId: journey?.id || null,
-          journeyTitle: journey?.title || 'Hành trình trị liệu cá nhân',
+          journeyTitle: journey?.title || 'Hành trình âm nhạc cá nhân',
           moodBefore: moodBefore,
           moodAfter: selectedMoodAfter,
           rating,

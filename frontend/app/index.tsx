@@ -61,6 +61,8 @@ import {
 import { ApiError, CurrentUser, cacheUser, clearSession } from '@/services/api-client';
 import { DEFAULT_JOURNEY_DEFAULTS, getCurrentUser, getSettings } from '@/services/settings-service';
 import { getJourneyTracks, saveJourney } from '@/services/journey-service';
+import { askHybridAssistant, type HybridIntent, type HybridJourneyDraft } from '@/services/hybrid-ai';
+import { timeJourneyStages, toHybridJourney } from '@/services/hybrid-journey';
 
 const previewNavItems = NAV_ITEMS.filter(({ id }) => ['home', 'discover', 'journey'].includes(id));
 
@@ -68,6 +70,7 @@ export default function MoodFlowMain() {
   const {
     localPreview,
     playTrack: selectTrack,
+    enqueueTracks,
     pause: pausePlayback,
     togglePlay,
     stop: stopPlayback,
@@ -187,6 +190,7 @@ export default function MoodFlowMain() {
   const [nowPlayingModal, setNowPlayingModal] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [assistantScan, setAssistantScan] = useState(false);
+  const [hybridDraftContext, setHybridDraftContext] = useState<string | null>(null);
   const [generationStep, setGenerationStep] = useState(0);
   const generationVersion = React.useRef(0);
   const generationInterval = React.useRef<ReturnType<typeof setInterval> | null>(null);
@@ -339,6 +343,7 @@ export default function MoodFlowMain() {
   // Trigger Journey Generation with 5-step animation
   const triggerGenerateJourney = (customState?: typeof state, assistantMusic?: AIParsedResult['music']) => {
     cancelGeneration();
+    setHybridDraftContext(null);
     const version = generationVersion.current;
     const controller = new AbortController();
     generationRequest.current = controller;
@@ -361,7 +366,7 @@ export default function MoodFlowMain() {
         let tracks: Track[] | undefined;
         let catalogError: string | undefined;
         try {
-          tracks = await getJourneyTracks(controller.signal);
+          tracks = libraryTracks.length ? libraryTracks : await getJourneyTracks(controller.signal);
         } catch (error) {
           catalogError = error instanceof Error ? error.message : 'Không tải được catalog DB.';
         }
@@ -458,6 +463,7 @@ export default function MoodFlowMain() {
   );
 
   const handleSelectJourney = (raw: Journey) => {
+    setHybridDraftContext(null);
     const selected = normalizeSavedJourney(raw, libraryTracks);
     setJourney(selected);
     setState((current) => ({
@@ -493,6 +499,48 @@ export default function MoodFlowMain() {
     triggerGenerateJourney(next, parsed.music);
   };
 
+  const playAssistantTracks = (tracks: Track[]) => {
+    if (!tracks.length) return;
+    selectTrack(tracks[0], null, tracks.map(track => ({track,stageInfo:null})), 0);
+  };
+
+  const createHybridJourney = (_tracks: Track[], intent: HybridIntent, _saveOnly?: boolean,
+    draft?: HybridJourneyDraft, conversationId?: string) => {
+    if (!draft) throw new Error('Chưa đủ bài để tạo bốn chặng. Hãy chọn thêm bài hoặc mở rộng tìm kiếm.');
+    const next = toHybridJourney(draft,intent);
+    cancelGeneration();
+    setHybridDraftContext(null);
+    const version = generationVersion.current;
+    if (playing) pausePlayback();
+    try { generationScan.current = playScan(); } catch { /* Allow the visual scan without audio output. */ }
+    setAssistantScan(true);
+    setIsGenerating(true);
+    setGenerationStep(0);
+    let step = 0;
+    generationInterval.current = setInterval(() => setGenerationStep(Math.min(4, ++step)),600);
+    generationTimeout.current = setTimeout(() => {
+      if (version !== generationVersion.current) return;
+      cancelGeneration();
+      setJourney(next);
+      setHybridDraftContext(conversationId ?? null);
+      setIsGenerating(false);
+      setPage('journey');
+    },3350);
+  };
+
+  const replaceHybridTrack = async (stageIndex: number, trackIndex: number) => {
+    if (!hybridDraftContext || !journey || journey.id) return;
+    const source = journey;
+    const response = await askHybridAssistant({message:'Đổi bài khác',action:'replace',conversationId:hybridDraftContext});
+    if (renderedSession !== sessionVersion.current || logoutInFlight.current) return;
+    const ids = new Set(source.stages.flatMap(stage=>stage.tracks.map(track=>track.id)));
+    const replacement = response.tracks.find(track=>!ids.has(track.id));
+    if (!replacement) throw new Error('Kho chưa có thêm bài phù hợp để đổi.');
+    const stages = timeJourneyStages(source.stages.map((stage,index) => index === stageIndex
+      ? {...stage,tracks:stage.tracks.map((track,position)=>position===trackIndex ? replacement : track)} : stage));
+    setJourney(current=>current === source ? {...current,stages,actualSeconds:Math.round((stages.at(-1)?.endMin ?? 0)*60)} : current);
+  };
+
   // Switch page content
   const renderPage = () => {
     if (localPreview && !previewNavItems.some(({ id }) => id === page)) return null;
@@ -518,6 +566,7 @@ export default function MoodFlowMain() {
             journey={journey}
             readOnly={localPreview}
             onPlayTrack={handlePlayTrack}
+            onReplaceTrack={hybridDraftContext && !journey?.id ? replaceHybridTrack : undefined}
             onJourneyChange={(next) => {
               if (renderedSession !== sessionVersion.current || logoutInFlight.current) return;
               setJourney(next);
@@ -747,6 +796,7 @@ export default function MoodFlowMain() {
         </ScrollView>
 
         <AIAssistantModal
+          key={playbackOwner ?? 'signed-out'}
           open={aiOpen}
           ready={aiReady}
           setOpen={setAiOpen}
@@ -755,6 +805,11 @@ export default function MoodFlowMain() {
           libraryTracks={libraryTracks}
           catalogLoading={catalogLoading}
           onPlayTrack={selectTrack}
+          hybridEnabled={!localPreview && authed}
+          sessionKey={playbackOwner ?? undefined}
+          onPlayTracks={playAssistantTracks}
+          onQueueTracks={enqueueTracks}
+          onCreateHybridJourney={createHybridJourney}
         />
       </View>
 

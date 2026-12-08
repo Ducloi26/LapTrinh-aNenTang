@@ -30,6 +30,8 @@ export interface Journey {
   moodToId?: string;
   stages: Stage[];
   totalMin: number;
+  actualSeconds?: number;
+  timingMode?: 'recordings';
   moodFrom: Mood;
   moodTo: Mood;
   activityLabel: string;

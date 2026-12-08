@@ -49,7 +49,7 @@ export async function clearSession(): Promise<void> {
   notifyBackendSessionChange();
 }
 
-export async function request<T = Record<string, unknown>>(path: string, options: RequestInit = {}, authenticated = true): Promise<T> {
+export async function request<T = Record<string, unknown>>(path: string, options: RequestInit = {}, authenticated = true, timeoutMs = 15000): Promise<T> {
   let token: string | null = null;
   if (authenticated) {
     token = await read('moodflow_token');
@@ -59,15 +59,16 @@ export async function request<T = Record<string, unknown>>(path: string, options
   const abort = () => controller.abort();
   if (options.signal?.aborted) abort();
   options.signal?.addEventListener('abort', abort, { once: true });
-  const timeout = setTimeout(abort, 15000);
+  const timeout = setTimeout(abort, timeoutMs);
   try {
-    const response = await fetch(`http://localhost:5000/api${path}`, {
+    const baseUrl = (process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:5000').replace(/\/+$/, '');
+    const response = await fetch(`${baseUrl}/api${path}`, {
       ...options, signal: controller.signal,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     });
-    const data = await response.json();
-    if (!response.ok || data.success !== true) {
-      throw new ApiError(data.error || 'Không thể kết nối database.', response.status, data.code);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data?.success !== true) {
+      throw new ApiError(data?.error || 'Máy chủ trả về phản hồi chưa hợp lệ.', response.status, data?.code);
     }
     return data;
   } catch (error) {

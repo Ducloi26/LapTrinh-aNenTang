@@ -9,6 +9,7 @@ export interface SavedJourney {
   mood_to: string;
   activity: string;
   duration_minutes: number;
+  actual_seconds?: number;
   stages: Stage[];
   created_at?: string;
   unavailable_track_count?: number;
@@ -20,20 +21,29 @@ export interface SavedJourney {
 
 
 export async function getJourneyTracks(signal?: AbortSignal): Promise<Track[]> {
-  const { data } = await request<{ data: Track[] }>('/tracks', { signal }, false);
-  if (!Array.isArray(data) || !data.length) throw new Error('Catalog DB chưa có bài hát để tạo hành trình.');
-  return data;
+  const tracks: Track[] = [];
+  let after: string | null = null;
+  do {
+    const page: { data: Track[]; nextCursor?: string | null } = await request(`/tracks?limit=500${after ? `&after=${encodeURIComponent(after)}` : ''}`, { signal }, false);
+    if (!Array.isArray(page.data) || page.nextCursor && page.nextCursor === after) throw new Error('Không đọc được trang tiếp theo của kho nhạc.');
+    tracks.push(...page.data);
+    after = page.nextCursor ?? null;
+  } while (after);
+  if (!tracks.length) throw new Error('Catalog DB chưa có bài hát để tạo hành trình.');
+  return tracks;
 }
 
 export function restoreJourney(saved: SavedJourney): Journey {
   if (!isMoodId(saved.mood_from) || !isMoodId(saved.mood_to)
-    || !isActivityId(saved.activity) || !isDurationMinutes(saved.duration_minutes)
+    || !isActivityId(saved.activity) || !Number.isSafeInteger(saved.duration_minutes) || saved.duration_minutes < 5 || saved.duration_minutes > 240
     || !Array.isArray(saved.stages) || saved.stages.length !== 4
     || saved.stages.some((stage, index) => stage?.key !== JOURNEY_4_STAGES[index].key || !Array.isArray(stage.tracks))) {
     throw new Error('Hành trình trong DB không đúng đặc tả.');
   }
   return {
     id: saved.id, title: saved.title, totalMin: saved.duration_minutes,
+    ...(typeof saved.actual_seconds === 'number' ? {actualSeconds:saved.actual_seconds} : {}),
+    ...(!isDurationMinutes(saved.duration_minutes) ? {timingMode:'recordings' as const} : {}),
     isPublic: saved.is_public === true, shareVersion: saved.share_version,
     moodFrom: moodById(saved.mood_from), moodTo: moodById(saved.mood_to),
     activityId: saved.activity, activityLabel: ACTIVITIES.find((item) => item.id === saved.activity)!.label,
@@ -56,10 +66,11 @@ export async function saveJourney(journey: Journey, signal?: AbortSignal): Promi
     body: JSON.stringify({
       title: journey.title || `${journey.moodFrom.emoji} ${journey.moodFrom.label} ➔ ${journey.moodTo.emoji} ${journey.moodTo.label}`,
       moodFrom: journey.moodFrom, moodTo: journey.moodTo, activity: journey.activityId,
-      duration: journey.totalMin, stages: journey.stages,
+      duration: journey.totalMin, stages: journey.stages, timingMode: journey.timingMode,
     }),
   });
-  return restoreJourney(saved);
+  const restored = restoreJourney(saved);
+  return journey.timingMode ? { ...restored, stages:journey.stages, timingMode:journey.timingMode } : restored;
 }
 
 export async function getSavedJourneys(signal?: AbortSignal): Promise<SavedJourney[]> {

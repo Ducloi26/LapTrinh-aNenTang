@@ -60,6 +60,7 @@ function durationInMinutes(text: string) {
 }
 
 const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+const musicContext = (value: string) => fold(value).replace(/\b(?:nhap|xuat|tai|quan)\s+ngu\b/g, ' ');
 
 export function parsePrompt(text: unknown): AIParsedResult {
   const normalized = (typeof text === 'string' ? text.slice(0, 1000) : '').toLowerCase().normalize('NFC');
@@ -67,11 +68,12 @@ export function parsePrompt(text: unknown): AIParsedResult {
   const affirmed = normalized.replace(/\b(?:không|khong|chẳng|chang)\s+(?:muốn|muon|cần|can)\b.*?(?=[,;.!?\n]|(?:^|\s)(?:nhưng|nhung|mà|ma|chỉ muốn|chi muon|chỉ cần|chi can)(?:\s|$)|$)/g, ' ');
   // Tách ý định trước khi bỏ dấu để “làm muộn” không bị hiểu thành “muốn”.
   const intent = /(?:^|[^\p{L}\p{N}_])(?:cần|can|muốn|muon|mong)(?![\p{L}\p{N}_])/u.exec(affirmed);
-  const current = fold(intent ? affirmed.slice(0, intent.index) : affirmed);
-  const target = intent ? fold(affirmed.slice(intent.index + intent[0].length)) : '';
+  const current = musicContext(intent ? affirmed.slice(0, intent.index) : affirmed);
+  const target = intent ? musicContext(affirmed.slice(intent.index + intent[0].length)) : '';
   const mood = match(current, moods);
   const activity = match(target, activities) ?? match(current.replace(/\b(?:buon ngu|mat ngu|thieu ngu)\b/g, ' '), activities);
-  const goal = match(target, moods);
+  const goal = /\blay tinh than\b/.test(target) || /^(?:de )?lay tinh than[.!?]*$/.test(current.trim())
+    ? 'energy_boost' : match(target, moods);
   const description = fold(affirmed);
   const duration = durationInMinutes(description);
   const tempoRules = [

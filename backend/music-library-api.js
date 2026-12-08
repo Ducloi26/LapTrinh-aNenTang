@@ -109,14 +109,22 @@ function createMusicLibraryHandlers({ databaseForUser, onDatabaseError = (entry)
     async toggleFavorite(req, res) {
       const userId = req.actor.user.id;
       const trackId = req.body?.track?.id;
+      const wanted = req.body?.liked;
       if (!UUID.test(trackId || '')) {
         return res.status(400).json({ success: false, error: 'ID bài hát không hợp lệ.' });
       }
+      if (wanted !== undefined && typeof wanted !== 'boolean') {
+        return res.status(400).json({ success: false, error: 'Trạng thái yêu thích không hợp lệ.' });
+      }
       try {
         const db = await database(req);
-        const { data: existing, error: lookupError } = await db.from('user_favorites')
+        const findFavorite = () => db.from('user_favorites')
           .select('track_id').eq('user_id', userId).eq('track_id', trackId).maybeSingle();
+        const { data: existing, error: lookupError } = await findFavorite();
         if (lookupError) throw lookupError;
+        if (wanted !== undefined && Boolean(existing) === wanted) {
+          return res.json({ success: true, liked: wanted });
+        }
         if (existing) {
           const { error } = await db.from('user_favorites').delete()
             .eq('user_id', userId).eq('track_id', trackId);
@@ -130,6 +138,11 @@ function createMusicLibraryHandlers({ databaseForUser, onDatabaseError = (entry)
         if (!track) return res.status(404).json({ success: false, error: 'Bài hát không còn khả dụng.' });
         const { error: insertError } = await db.from('user_favorites')
           .insert({ user_id: userId, track_id: trackId });
+        if (insertError?.code === '23505' && wanted === true) {
+          const { data: added, error: recheckError } = await findFavorite();
+          if (recheckError) throw recheckError;
+          if (added) return res.json({ success: true, liked: true });
+        }
         if (insertError) throw insertError;
         return res.json({ success: true, liked: true });
       } catch (error) {

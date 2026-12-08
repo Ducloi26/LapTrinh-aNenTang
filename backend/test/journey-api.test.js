@@ -23,7 +23,7 @@ function loadModule(relative, mocks = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
   vm.runInNewContext(code, {
-    exports, console, AbortController, setTimeout, clearTimeout,
+    exports, console, AbortController, setTimeout, clearTimeout, process: {env:{}},
     ...mocks.globals,
     require: (name) => {
       if (name in mocks) return mocks[name];
@@ -68,6 +68,7 @@ class Query {
   delete() { this.operation = 'delete'; return this; }
   eq(key, value) { this.filters.push((row) => row[key] === value); return this; }
   is(key, value) { this.filters.push((row) => (row[key] ?? null) === value); return this; }
+  gt(key, value) { this.filters.push((row) => row[key] > value); return this; }
   in(key, values) { this.filters.push((row) => values.includes(row[key])); return this; }
   order(key, options = {}) { this.sort = [key, options.ascending !== false]; return this; }
   limit(value) { this.max = value; return this; }
@@ -145,6 +146,32 @@ async function payload(api, duration = 15, activity = 'meditation') {
   const journey = generator.generateJourney({ moodFrom: constants.MOODS[0], moodTo: constants.MOODS[1], activity, duration, tracks: catalog.body.data });
   return { moodFrom: journey.moodFrom, moodTo: journey.moodTo, activity, duration, stages: journey.stages, userId: other };
 }
+
+test('strict legacy duration plus explicit recording-based 25 and 90 minute journeys round-trip', async () => {
+  for (const duration of [25, 90]) {
+    const {api} = setup();
+    const input = await payload(api, duration);
+    const legacy = await call(api, 'save', input);
+    assert.equal(legacy.statusCode, 400);
+    const result = await call(api, 'save', { ...input, timingMode: 'recordings' });
+    assert.equal(result.statusCode, 201);
+    assert.equal(result.body.journey.duration_minutes, duration);
+    assert.ok(result.body.journey.actual_seconds > 0);
+  }
+});
+
+test('catalogue cursor can read a second page without repeating the last track', async () => {
+  const {api} = setup();
+  async function read(query) {
+    const response = {json(data) { return data; }};
+    return api.tracks({ query },response);
+  }
+  const page = await read({limit:'2'});
+  const next = await read({limit:'2',after:page.nextCursor});
+  assert.equal(page.count,2);
+  assert.equal(next.count,2);
+  assert.ok(next.data.every(track=>!page.data.some(previous=>previous.id===track.id)));
+});
 
 test('new journey uses only privacy defaults; existing journeys are unaffected by later settings changes', async () => {
   const f = setup();

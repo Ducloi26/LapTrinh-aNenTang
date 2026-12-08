@@ -48,7 +48,9 @@ yarn-error.*
 *.local
 backend/data/
 data/
-/docs/moodflow-catalog/
+/docs/moodflow-catalog/*
+!/docs/moodflow-catalog/expansion-20261208.jsonl
+!/docs/moodflow-catalog/expansion-20261208-report.json
 /backend/sql/doi-ten-bang-tieng-viet.sql
 /backend/sql/nhap-bai-hat-youtube.sql
 
@@ -98,10 +100,16 @@ CLAUDE.md
 
 # Share safe configuration templates
 !frontend/.env.example
+!backend/.env.example
 # Keep local Supabase material ignored; include the database test runner.
 /supabase/*
 !/supabase/package.json
 !/supabase/package-lock.json
+!/supabase/migrations/
+/supabase/migrations/*
+!/supabase/migrations/202610170001_record_listening_history.sql
+!/supabase/migrations/202612080001_moodflow_ai_recommendations.sql
+!/supabase/migrations/202612080002_moodflow_catalog_evidence.sql
 !/supabase/tests/
 /supabase/tests/*
 !/supabase/tests/listening-history-db.test.cjs

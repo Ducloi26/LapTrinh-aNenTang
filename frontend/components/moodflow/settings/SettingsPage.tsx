@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, Platfo
 import { ACTIVITIES, COLORS, DURATIONS, JourneySelection, MOODS } from '@/constants/moodflow';
 import SectionTitle from '@/components/moodflow/shared/SectionTitle';
 import Icon from '@/components/moodflow/shared/Icon';
+import AiAdminPanel from './AiAdminPanel';
 import { audioSynth, type ReferenceTuning } from '@/services/audio-service';
 import { CurrentUser } from '@/services/api-client';
 import { DEFAULT_JOURNEY_DEFAULTS, JourneyVisibility, PRIVACY_CHOICES, SettingsDocument, getSettings, renameCurrentUser, savePrivacyDefault, saveSettings } from '@/services/settings-service';
@@ -309,6 +310,8 @@ export default function SettingsPage({ user, onUserChanged, onDefaultsChanged, o
             </Text>
           )}
         </View>
+
+      {user.role === 'admin' && <AiAdminPanel key={user.id} />}
 
       <Pressable accessibilityRole="button" onPress={onLogout} style={styles.logout}>
         <Icon name="logout" size={16} color={COLORS.danger} />
