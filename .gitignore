@@ -34,46 +34,8 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files (tuyệt đối không push lên git)
-.env
-
-.env.local
-
-
-.env*
-**/.env
-**/.env*
-*.env
-*.env.local
-*.local
-backend/data/
-data/
-/docs/moodflow-catalog/
-/backend/sql/doi-ten-bang-tieng-viet.sql
-/backend/sql/nhap-bai-hat-youtube.sql
-
-# Tài liệu kế hoạch & word (không push lên git)
-/THONG_KE_CHUC_NANG_DA_LAM/
-*.docx
-*.doc
-KE_HOACH_CHI_TIET.*
-THIET_KE_*
-
-
-# Bản nháp schema cục bộ
-DATABASE_SCHEMA*
-
-/THONG_KE_CHUC_NANG_DA_LAM/
-*.docx
-*.doc
-# Database & scripts phụ trợ (trừ migration Music DNA)
-DATABASE_SCHEMA*
-supabase/*
-!supabase/music_dna_preferences.sql
-!supabase/music_dna_listener_type.sql
-scripts/
-
-
+# local env files
+.env*.local
 
 # typescript
 *.tsbuildinfo
