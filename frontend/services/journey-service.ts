@@ -96,8 +96,28 @@ export async function updateJourneyPrivacy(id: string, visibility: 'private' | '
   return result.privacy;
 }
 
-export async function getJourneyStatistics() {
-  const { data } = await request<{ data: Record<string, unknown> }>('/stats');
+export interface JourneyStatistics {
+  totalListenedSeconds: number;
+  avgRating: string | null;
+  evaluationCount: number;
+  savedJourneyCount: number;
+  moodDistribution: { genre: string; value: number }[];
+  hourlyActivity: { h: string; v: number }[];
+  weeklyListening: { d: string; v: number }[];
+  recentEvaluations: {
+    id: string;
+    journey_title: string;
+    mood_before?: string | null;
+    mood_after: string;
+    rating: number;
+    feedback_note?: string;
+    listened_seconds?: number;
+    duration_minutes?: number;
+  }[];
+}
+
+export async function getJourneyStatistics(signal?: AbortSignal) {
+  const { data } = await request<{ data: JourneyStatistics }>('/stats', { signal });
   return data;
 }
 

@@ -21,6 +21,7 @@ function fixture() {
     journeys: {
       async sources(db, ids) {
         state.lookups.push(ids);
+        if (state.waitForSources) await state.waitForSources;
         if (state.failDB) throw { code: '42501', message: 'secret row details' };
         return new Map(state.source ? [[id, structuredClone(state.source)]] : []);
       },
@@ -133,6 +134,19 @@ test('like/comment actor comes from verified account and comment deletion checks
   const params = { id: 'post', commentId: response.body.comment.id };
   assert.equal((await f.call('removeComment', {}, 'a', params)).statusCode, 404);
   assert.equal((await f.call('removeComment', {}, 'b', params)).statusCode, 200);
+});
+
+test('concurrent comments both persist when their source lookups finish together', async () => {
+  const f = fixture(); f.seed();
+  let releaseSources;
+  f.state.waitForSources = new Promise(resolve => { releaseSources = resolve; });
+  const first = f.call('comment', { content: 'First' }, 'a');
+  const second = f.call('comment', { content: 'Second' }, 'b');
+  await Promise.resolve();
+  assert.equal(f.state.lookups.length, 2);
+  releaseSources();
+  assert.deepEqual((await Promise.all([first, second])).map(result => result.statusCode), [201, 201]);
+  assert.deepEqual(f.state.posts[0].comments.map(comment => comment.content), ['First', 'Second']);
 });
 
 test('post edit requires the author; delete accepts only author or verified admin', async () => {

@@ -126,6 +126,30 @@ test('HTTP feedback ignores body actor; its JSON and statistics stay within the 
   assert.equal(JSON.parse(saved[1])[0].user_id, b);
   const own = await request('/stats?userId=' + b, { actor: a });
   assert.deepEqual(own.body.data.recentEvaluations, []);
+  assert.equal(own.body.data.totalListenedSeconds, 0);
+  assert.equal(own.body.data.avgRating, null);
+  assert.deepEqual(own.body.data.moodDistribution, []);
+  const legacy = await request('/stats', { actor: b });
+  assert.equal(legacy.body.data.totalListenedSeconds, 0);
+  assert.equal(legacy.body.data.recentEvaluations[0].duration_minutes, 15);
+}));
+
+test('feedback records measured seconds and retries never create another evaluation', () => fixture(async ({ request }) => {
+  const body = { sessionId: 'test-listening-session', startedAt: new Date().toISOString(),
+    listenedSeconds: 47, moodAfter: 'calm_unwind', rating: 4 };
+  const save = (payload) => request('/feedback', { method: 'POST', actor: a, body: payload });
+  assert.equal((await save({ ...body, expectedUserId: b })).status, 409);
+  assert.equal((await save({ ...body, listenedSeconds: 0 })).status, 400);
+  const [first, retry] = await Promise.all([save(body), save(body)]);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.evaluation.listened_seconds, 47);
+  assert.equal(first.body.evaluation.mood_before, null);
+  assert.equal(retry.body.evaluation.id, first.body.evaluation.id);
+  const stats = (await request('/stats', { actor: a })).body.data;
+  assert.equal(stats.totalListenedSeconds, 47);
+  assert.equal(stats.evaluationCount, 1);
+  assert.equal(stats.avgRating, '4.0');
+  assert.equal(stats.weeklyListening.at(-1).v, 47 / 60);
 }));
 
 test('HTTP settings, journey errors and public feed use private no-store headers', () => fixture(async ({ request }) => {

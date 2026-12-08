@@ -86,7 +86,9 @@ export default function MoodFlowMain() {
     previousTrack,
     queue,
     currentIndex,
-    queueEndCount,
+    feedback,
+    finishSession,
+    closeFeedback,
     catalogRevision,
     recentTrackIds,
   } = usePlayer();
@@ -298,26 +300,7 @@ export default function MoodFlowMain() {
     [initializeLibrary, libraryTracks, playbackOwner]);
 
   const currentMood = moodById(state.moodFrom);
-
-  const previousQueueEnd = useRef(queueEndCount);
-  useEffect(() => {
-    if (
-      !localPreview && queueEndCount !== previousQueueEnd.current &&
-      queue[currentIndex]?.historyContext?.stage
-    )
-      setFeedbackModalOpen(true);
-    previousQueueEnd.current = queueEndCount;
-  }, [localPreview, queueEndCount, queue, currentIndex]);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !playing) return;
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [playing]);
+  const [feedbackRevision, setFeedbackRevision] = useState(0);
 
   useEffect(() => {
     const nextPreset = presetForMoodActivity(state.moodTo, state.activity);
@@ -334,6 +317,7 @@ export default function MoodFlowMain() {
           moodId: index === 0 ? selected.moodFrom.id : selected.moodTo.id,
           activityId: selected.activityId ?? null,
           stage: stage.key,
+          feedbackJourney: { id: selected.id, title: selected.title, moodBefore: selected.moodFrom.id },
         },
       })),
     );
@@ -433,6 +417,7 @@ export default function MoodFlowMain() {
                   moodId: index === 0 ? journey.moodFrom.id : journey.moodTo.id,
                   activityId: journey.activityId ?? null,
                   stage: journeyStage.key,
+                  feedbackJourney: { id: journey.id, title: journey.title, moodBefore: journey.moodFrom.id },
                 },
               })),
             )
@@ -473,13 +458,17 @@ export default function MoodFlowMain() {
     playJourney(selected);
   };
 
+  const handleFinishSession = () => {
+    setNowPlayingModal(false);
+    finishSession();
+  };
+
   const handleNextTrack = () => {
     if (
       queue[currentIndex]?.historyContext?.stage &&
       currentIndex === queue.length - 1
     ) {
-      void stopPlayback();
-      if (!localPreview) setFeedbackModalOpen(true);
+      handleFinishSession();
     } else nextTrack();
   };
 
@@ -614,8 +603,7 @@ export default function MoodFlowMain() {
         return (
           <StatisticsPage
             userId={userId}
-            userName={userName}
-            currentJourney={journey}
+            feedbackRevision={feedbackRevision}
           />
         );
       case 'settings':
@@ -643,9 +631,6 @@ export default function MoodFlowMain() {
     }
   };
 
-  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
-  const [logoutPending, setLogoutPending] = useState(false);
-
   const performActualLogout = async () => {
     if (logoutInFlight.current) return;
     logoutInFlight.current = true;
@@ -671,20 +656,15 @@ export default function MoodFlowMain() {
       setPage('home');
       setAiOpen(false);
       setNowPlayingModal(false);
-      setFeedbackModalOpen(false);
+      closeFeedback();
     } catch {
       setSessionError('Chưa xóa được toàn bộ phiên. Vui lòng thử đăng xuất lại.');
     } finally {
-      setLogoutPending(false);
       logoutInFlight.current = false;
     }
   };
 
-  const handleLogout = () => {
-    // Khi người dùng bấm đăng xuất hoặc tắt app: Bật Pop-up đánh giá cảm xúc & lưu CSDL
-    setLogoutPending(true);
-    setFeedbackModalOpen(true);
-  };
+  const handleLogout = () => { void performActualLogout(); };
 
   // If user is not logged in, render AuthScreen
   if (!localPreview && (sessionChecking || sessionError)) {
@@ -818,7 +798,7 @@ export default function MoodFlowMain() {
           onOpenNowPlaying={() => setNowPlayingModal(true)}
           onNext={handleNextTrack}
           onPrev={previousTrack}
-          onFinishJourney={localPreview ? undefined : () => setFeedbackModalOpen(true)}
+          onFinishSession={localPreview ? undefined : handleFinishSession}
         />
         {!isDesktop && (
           <MobileNav page={page} setPage={setPage}
@@ -828,7 +808,7 @@ export default function MoodFlowMain() {
       </View>
 
       {/* Full-Screen Now Playing Experience Modal */}
-      {nowPlayingModal && (
+      {nowPlayingModal && feedback?.userId !== userId && (
         <NowPlayingModal
           track={nowPlaying}
           isPlaying={playing}
@@ -841,6 +821,7 @@ export default function MoodFlowMain() {
           onClose={() => setNowPlayingModal(false)}
           onNext={handleNextTrack}
           onPrev={previousTrack}
+          onFinishSession={localPreview ? undefined : handleFinishSession}
         />
       )}
 
@@ -848,15 +829,12 @@ export default function MoodFlowMain() {
       {isGenerating && (
         <GeneratingModal assistantScan={assistantScan} stepIndex={generationStep} currentMood={currentMood} />
       )}
-      {!localPreview && (
+      {feedback?.userId === userId && (
         <SessionFeedbackModal
-          visible={feedbackModalOpen}
-          userId={userId}
-          journey={journey}
-          onClose={() => {
-            setFeedbackModalOpen(false);
-            if (logoutPending) performActualLogout();
-          }}
+          key={feedback.id}
+          session={feedback}
+          onClose={closeFeedback}
+          onFeedbackSubmitted={() => setFeedbackRevision(revision => revision + 1)}
         />
       )}
     </KeyboardAvoidingView>

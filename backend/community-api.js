@@ -30,15 +30,17 @@ function createCommunityHandlers({ serverAuth, database, journeys, readPosts, wr
       like_count: (post.liked_by || []).length, liked_by: post.liked_by || [],
       comment_count: (post.comments || []).length, comments: post.comments || [], journey: source };
   }
-  async function current(id) {
+  async function current(id, res, respond) {
     const post = readPosts().find((item) => item.id === id);
-    if (!post || !linked(post)) return null;
+    if (!post || !linked(post)) return missing(res);
     const sources = await journeys.sources(database, [post.journey_id]);
     const source = sources.get(post.journey_id);
-    if (!valid(post, source)) return null;
+    if (!valid(post, source)) return missing(res);
     const posts = readPosts();
     const latest = posts.find((item) => item.id === id);
-    return latest && valid(latest, source) ? { posts, post: latest, source } : null;
+    if (!latest || !valid(latest, source)) return missing(res);
+    // Mutations write this snapshot synchronously before another request can read it.
+    return respond({ posts, post: latest, source });
   }
   const captionValid = (body) => body && typeof body.caption === 'string' && body.caption.trim().length > 0
     && body.caption.length <= 5000;
@@ -57,10 +59,8 @@ function createCommunityHandlers({ serverAuth, database, journeys, readPosts, wr
         : (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
       return res.json({ success: true, data, count: data.length });
     }, false),
-    get: route(async (req, res) => {
-      const found = await current(req.params.id);
-      return found ? res.json({ success: true, post: present(found.post, found.source) }) : missing(res);
-    }, false),
+    get: route((req, res) => current(req.params.id, res, ({ post, source }) =>
+      res.json({ success: true, post: present(post, source) })), false),
     create: route(async (req, res, auth) => {
       if (!captionValid(req.body) || !UUID.test(req.body.journeyId || '')
         || Object.keys(req.body).some((key) => !['caption', 'journeyId'].includes(key))) return invalid(res);
@@ -75,63 +75,54 @@ function createCommunityHandlers({ serverAuth, database, journeys, readPosts, wr
       const posts = readPosts();
       posts.unshift(post);
       writePosts(posts);
-      const confirmed = await current(post.id);
-      return confirmed ? res.status(201).json({ success: true, post: present(confirmed.post, confirmed.source) }) : missing(res);
+      return current(post.id, res, ({ post: confirmed, source: verified }) =>
+        res.status(201).json({ success: true, post: present(confirmed, verified) }));
     }),
-    like: route(async (req, res, auth) => {
-      const found = await current(req.params.id);
-      if (!found) return missing(res);
-      const { posts, post } = found;
+    like: route((req, res, auth) => current(req.params.id, res, ({ posts, post }) => {
       const liked = new Set(post.liked_by || []);
       if (liked.has(auth.user.id)) liked.delete(auth.user.id); else liked.add(auth.user.id);
       post.liked_by = [...liked];
       writePosts(posts);
       return res.json({ success: true, liked: liked.has(auth.user.id), like_count: liked.size });
-    }),
-    comment: route(async (req, res, auth) => {
+    })),
+    comment: route((req, res, auth) => {
       if (typeof req.body?.content !== 'string' || !req.body.content.trim() || req.body.content.length > 2000) return invalid(res);
-      const found = await current(req.params.id);
-      if (!found) return missing(res);
-      const comment = { id: randomUUID(), user_id: auth.user.id, author_name: auth.user.displayName,
-        content: req.body.content.trim(), created_at: new Date().toISOString() };
-      found.post.comments = [...(found.post.comments || []), comment];
-      writePosts(found.posts);
-      return res.status(201).json({ success: true, comment, comment_count: found.post.comments.length });
+      return current(req.params.id, res, ({ posts, post }) => {
+        const comment = { id: randomUUID(), user_id: auth.user.id, author_name: auth.user.displayName,
+          content: req.body.content.trim(), created_at: new Date().toISOString() };
+        post.comments = [...(post.comments || []), comment];
+        writePosts(posts);
+        return res.status(201).json({ success: true, comment, comment_count: post.comments.length });
+      });
     }),
-    save: route(async (req, res) => {
-      const found = await current(req.params.id);
-      if (!found) return missing(res);
-      const source = found.source;
-      return journeys.save({ headers: req.headers, body: {
+    save: route((req, res) => current(req.params.id, res, ({ source }) =>
+      journeys.save({ headers: req.headers, body: {
         title: `[Cộng đồng] ${source.title}`.slice(0, 200),
         moodFrom: { id: source.mood_from }, moodTo: { id: source.mood_to },
         activity: source.activity, duration: source.duration_minutes, stages: source.stages,
-      } }, res, { forcePrivate: true });
-    }),
-    edit: route(async (req, res, auth) => {
+      } }, res, { forcePrivate: true }))),
+    edit: route((req, res, auth) => {
       if (!captionValid(req.body) || Object.keys(req.body).some((key) => key !== 'caption')) return invalid(res);
-      const found = await current(req.params.id);
-      if (!found || found.post.user_id !== auth.user.id) return missing(res);
-      found.post.caption = req.body.caption.trim();
-      found.post.updated_at = new Date().toISOString();
-      writePosts(found.posts);
-      return res.json({ success: true, post: present(found.post, found.source) });
+      return current(req.params.id, res, ({ posts, post, source }) => {
+        if (post.user_id !== auth.user.id) return missing(res);
+        post.caption = req.body.caption.trim();
+        post.updated_at = new Date().toISOString();
+        writePosts(posts);
+        return res.json({ success: true, post: present(post, source) });
+      });
     }),
-    remove: route(async (req, res, auth) => {
-      const found = await current(req.params.id);
-      if (!found || (found.post.user_id !== auth.user.id && auth.user.role !== 'admin')) return missing(res);
-      writePosts(found.posts.filter((post) => post.id !== found.post.id));
+    remove: route((req, res, auth) => current(req.params.id, res, ({ posts, post }) => {
+      if (post.user_id !== auth.user.id && auth.user.role !== 'admin') return missing(res);
+      writePosts(posts.filter((item) => item.id !== post.id));
       return res.json({ success: true });
-    }),
-    removeComment: route(async (req, res, auth) => {
-      const found = await current(req.params.id);
-      if (!found) return missing(res);
-      const comment = found.post.comments?.find((item) => item.id === req.params.commentId);
+    })),
+    removeComment: route((req, res, auth) => current(req.params.id, res, ({ posts, post }) => {
+      const comment = post.comments?.find((item) => item.id === req.params.commentId);
       if (!comment || (comment.user_id !== auth.user.id && auth.user.role !== 'admin')) return missing(res);
-      found.post.comments = found.post.comments.filter((item) => item.id !== comment.id);
-      writePosts(found.posts);
-      return res.json({ success: true, comment_count: found.post.comments.length });
-    }),
+      post.comments = post.comments.filter((item) => item.id !== comment.id);
+      writePosts(posts);
+      return res.json({ success: true, comment_count: post.comments.length });
+    })),
   };
 }
 

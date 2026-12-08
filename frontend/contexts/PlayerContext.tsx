@@ -13,6 +13,7 @@ import { rememberTrack, selectionKey } from '@/services/track-selection';
 import { PlaybackResume, PlaybackResumeStore } from '@/services/playback-resume';
 import { AppState, Platform } from 'react-native';
 import { ensureGuestSession, guestSessionErrorMessage } from '@/services/guest-session';
+import { FeedbackSession, ListeningFeedbackStore, readPendingFeedback } from '@/services/session-feedback';
 
 export interface PlayerStageInfo {
   index: number;
@@ -62,7 +63,9 @@ interface PlayerContextValue {
   startGuestSession: () => Promise<void>;
   guestSessionLoading: boolean;
   guestSessionError: string | null;
-  queueEndCount: number;
+  feedback: FeedbackSession | null;
+  finishSession: () => void;
+  closeFeedback: () => void;
   analysisStatus: AudiusAnalysisStatus | null;
   catalogRevision: number;
   recentTrackIds: string[];
@@ -72,8 +75,14 @@ const PlayerContext = createContext<PlayerContextValue | null>(null);
 
 export function PlayerProvider({ children, localPreview = false }: { children: ReactNode; localPreview?: boolean }) {
   const [writer] = useState(() => new ListeningHistoryWriter());
+  const [feedbackStore] = useState(() => new ListeningFeedbackStore());
+  const feedbackOwner = useRef<string | null>(null);
   const [service] = useState(() => new PlayerService(localPreview
-    ? undefined : new ListeningHistoryTracker((record) => writer.enqueue(record))));
+    ? undefined : new ListeningHistoryTracker((record) => writer.enqueue(record), undefined, undefined,
+      (seconds, journey) => {
+        const userId = feedbackOwner.current;
+        if (userId) feedbackStore.record(userId, seconds, journey);
+      })));
   const [resumeStore] = useState(() => new PlaybackResumeStore());
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -83,7 +92,7 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
   const [historyRevision, setHistoryRevision] = useState(0);
   const [guestSessionLoading, setGuestSessionLoading] = useState(false);
   const [guestSessionError, setGuestSessionError] = useState<string | null>(null);
-  const [queueEndCount, setQueueEndCount] = useState(0);
+  const [feedback, setFeedback] = useState<FeedbackSession | null>(null);
   const [analysisSourceId, setAnalysisSourceId] = useState<string | null>(null);
   const [analysisStatus, setAnalysisStatus] = useState<AudiusAnalysisStatus | null>(null);
   const [queue, setQueue] = useState<PlayerQueueEntry[]>([]);
@@ -102,6 +111,12 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
   const pendingLoad = useRef<Promise<void> | null>(null);
   const mounted = useRef(true);
   const wasPlaying = useRef(false);
+
+  const promptForFeedback = useCallback(() => {
+    const session = feedbackStore.finish();
+    if (session) setFeedback(session);
+  }, [feedbackStore]);
+  const closeFeedback = useCallback(() => setFeedback(null), []);
 
   const reportError = useCallback((reason: unknown) => {
     if (reason instanceof Error && reason.name === 'AbortError') return;
@@ -183,13 +198,21 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
       setHistoryEnabled(Boolean(userId));
       if (userId) setGuestSessionError(null);
     }, () => writer.flush());
+    const checkpoint = () => {
+      service.captureHistory();
+      feedbackStore.flush();
+      resumeStore.flush();
+    };
     const appStateListener = AppState.addEventListener('change', (next) => {
       if (!localPreview && next === 'active') void writer.flush();
-      if (next !== 'active') resumeStore.flush();
+      if (next !== 'active') checkpoint();
     });
-    const flushResume = () => resumeStore.flush();
+    const onVisibilityChange = () => { if (document.hidden) checkpoint(); };
     const hasPageEvents = Platform.OS === 'web' && typeof window !== 'undefined';
-    if (hasPageEvents) window.addEventListener('pagehide', flushResume);
+    if (hasPageEvents) {
+      window.addEventListener('pagehide', checkpoint);
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     const offProgress = service.onProgress((progress) => {
       const track = queueRef.current[indexRef.current]?.track;
       if (track?.id && !progress.isBuffering && (progress.isPlaying
@@ -216,12 +239,15 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
       else {
         wantsPlay.current = false;
         service.pause();
-        setQueueEndCount((count) => count + 1);
+        promptForFeedback();
       }
     });
     return () => {
-      flushResume();
-      if (hasPageEvents) window.removeEventListener('pagehide', flushResume);
+      checkpoint();
+      if (hasPageEvents) {
+        window.removeEventListener('pagehide', checkpoint);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       mounted.current = false;
       // Invalidate outstanding async playback operations; this ref is a version counter.
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -234,8 +260,9 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
       offAccount?.();
       appStateListener.remove();
       service.dispose();
+      feedbackStore.finish();
     };
-  }, [loadEntry, localPreview, reportError, resumeStore, service, writer]);
+  }, [feedbackStore, loadEntry, localPreview, promptForFeedback, reportError, resumeStore, service, writer]);
 
   const play = useCallback(async () => {
     const backendUser = !localPreview && getBackendSession()?.userId;
@@ -286,6 +313,11 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
       await writer.flush();
     }
   }, [localPreview, resumeStore, service, writer]);
+
+  const finishSession = useCallback(() => {
+    void stop();
+    promptForFeedback();
+  }, [promptForFeedback, stop]);
 
   const retryHistory = useCallback(async () => {
     if (!localPreview) {
@@ -383,6 +415,18 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
       initialLibraryQueue.current = false;
       indexRef.current = 0;
       service.stop();
+      feedbackStore.finish();
+      const userId = playbackOwner?.startsWith('account:') ? playbackOwner.slice('account:'.length) : null;
+      feedbackOwner.current = userId;
+      setFeedback(null);
+      if (userId) {
+        const ownerVersion = idleRequest.current;
+        void readPendingFeedback(userId).then((session) => {
+          if (mounted.current && ownerVersion === idleRequest.current && session) {
+            setFeedback(current => current ?? session);
+          }
+        });
+      }
       setQueue([]);
       setCurrentIndex(0);
       setRecentTrackIds([]);
@@ -409,7 +453,7 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
       setCurrentIndex(indexRef.current);
     });
     return () => { active = false; };
-  }, [resumeStore, service]);
+  }, [feedbackStore, resumeStore, service]);
 
   const value = useMemo<PlayerContextValue>(() => ({
     localPreview, queue, currentIndex, ...status,
@@ -422,9 +466,9 @@ export function PlayerProvider({ children, localPreview = false }: { children: R
     historyError: historyError || importError, historyEnabled, historyRevision, retryHistory,
     catalogRevision, recentTrackIds,
     startGuestSession, guestSessionLoading, guestSessionError,
-    queueEndCount, analysisStatus,
+    feedback, finishSession, closeFeedback, analysisStatus,
     setPreset, setVolume, seekTo, playTrack, enqueueTracks, previousTrack, nextTrack, initializeLibrary,
-  }), [localPreview, queue, currentIndex, status, presetId, volume, error, play, pause, togglePlay, stop, setPreset, setVolume, seekTo, playTrack, enqueueTracks, previousTrack, nextTrack, initializeLibrary, historyError, importError, catalogRevision, recentTrackIds, historyEnabled, historyRevision, retryHistory, startGuestSession, guestSessionLoading, guestSessionError, queueEndCount, analysisStatus]);
+  }), [localPreview, queue, currentIndex, status, presetId, volume, error, play, pause, togglePlay, stop, setPreset, setVolume, seekTo, playTrack, enqueueTracks, previousTrack, nextTrack, initializeLibrary, historyError, importError, catalogRevision, recentTrackIds, historyEnabled, historyRevision, retryHistory, startGuestSession, guestSessionLoading, guestSessionError, feedback, finishSession, closeFeedback, analysisStatus]);
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }

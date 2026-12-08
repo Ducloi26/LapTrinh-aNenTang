@@ -280,7 +280,7 @@ function serviceMocks(fetcher = async () => { throw new Error('Unexpected networ
     '@react-native-async-storage/async-storage': { default: { getItem: async () => token } },
     'react-native': { Platform: { OS: platform } },
     '@/lib/supabase': { supabase: { auth: { getSession: async () => ({ data: { session: token ? { access_token: token } : null } }) } } },
-    globals: { fetch: fetcher, localStorage: { getItem: () => token } },
+    globals: { fetch: fetcher, localStorage: { getItem: () => token }, process: { env: {} } },
   };
 }
 
@@ -481,10 +481,12 @@ test('frontend rejects cloud errors, demo tracks and unauthenticated writes', as
 });
 
 test('native storage supports authenticated requests without localStorage', async () => {
-  const mocks = serviceMocks(async (_, options) => {
+  const mocks = serviceMocks(async (url, options) => {
+    assert.equal(url, 'https://backend.example.test/api/journeys/my');
     assert.equal(options.headers.Authorization, 'Bearer owner');
     return { ok: true, json: async () => ({ success: true, data: [] }) };
   }, 'android');
+  mocks.globals.process.env.EXPO_PUBLIC_BACKEND_URL = 'https://backend.example.test';
   delete mocks.globals.localStorage;
   const service = loadModule('frontend/services/journey-service.ts', mocks);
   assert.equal((await service.getSavedJourneys()).length, 0);

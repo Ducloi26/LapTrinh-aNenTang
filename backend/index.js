@@ -644,49 +644,60 @@ app.delete('/api/community/posts/:id', communityHandlers.remove);
 app.delete('/api/community/posts/:id/comments/:commentId', communityHandlers.removeComment);
 
 app.post('/api/feedback', asyncRoute(async (req, res) => {
-  const { journeyId, journeyTitle, moodBefore, moodAfter, rating, feedbackNote, durationMinutes } = req.body;
+  const { sessionId, startedAt, journeyId, journeyTitle, moodBefore, moodAfter, rating, expectedUserId,
+    feedbackNote, listenedSeconds, durationMinutes } = req.body || {};
   const userId = req.actor.user.id;
+  if (expectedUserId !== undefined && expectedUserId !== userId) {
+    return res.status(409).json({ success: false, error: 'Phiên đăng nhập đã thay đổi. Hãy mở lại đánh giá.' });
+  }
+  let ownedJourneyId = null;
+  const measured = sessionId !== undefined || listenedSeconds !== undefined;
+  const legacyDuration = durationMinutes ?? 30;
+  if (measured ? (typeof sessionId !== 'string' || !/^[a-z0-9-]{1,120}$/i.test(sessionId)
+    || !Number.isSafeInteger(listenedSeconds) || listenedSeconds <= 0
+    || typeof startedAt !== 'string' || !Number.isFinite(Date.parse(startedAt)))
+    : (!Number.isSafeInteger(legacyDuration) || legacyDuration < 5 || legacyDuration > 240)) {
+    return res.status(400).json({ success: false, error: 'Thời lượng đánh giá không hợp lệ.' });
+  }
   if (journeyId && (typeof journeyId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(journeyId))) {
     return res.status(400).json({ success: false, error: 'ID hành trình không hợp lệ.' });
   }
   if (journeyId) {
     try {
       const source = (await journeyHandlers.sources(serverDatabase, [journeyId])).get(journeyId);
-      if (!source || source.user_id !== userId) return res.status(404).json({ success: false, error: 'Không tìm thấy hành trình.' });
+      if (source?.user_id === userId) ownedJourneyId = journeyId;
+      else if (source || !measured) return res.status(404).json({ success: false, error: 'Không tìm thấy hành trình.' });
     } catch { return res.status(503).json({ success: false, error: 'Không thể xác minh hành trình.' }); }
   }
-  const initialMood = moodBefore ?? 'deep_focus';
-  const duration = durationMinutes ?? 30;
-
   if (!moodAfter || !Number.isInteger(rating) || rating < 1 || rating > 5
     || (feedbackNote !== undefined && (typeof feedbackNote !== 'string' || feedbackNote.length > 5000))
     || (journeyTitle !== undefined && (typeof journeyTitle !== 'string' || journeyTitle.length > 200))) {
     return res.status(400).json({ success: false, error: 'Vui lòng chọn tâm trạng sau khi nghe và số sao đánh giá.' });
   }
 
-  if (!isMoodId(initialMood) || !isMoodId(moodAfter) || !Number.isSafeInteger(duration) || duration < 5 || duration > 240) {
-    return res.status(400).json({ success: false, error: 'Tâm trạng hoặc thời lượng đánh giá không hợp lệ.' });
+  if ((moodBefore != null && !isMoodId(moodBefore)) || !isMoodId(moodAfter)) {
+    return res.status(400).json({ success: false, error: 'Tâm trạng đánh giá không hợp lệ.' });
   }
 
+  const evals = getLocalEvaluations();
+  const existing = measured && evals.find(item => item.user_id === userId && item.session_id === sessionId);
+  if (existing) return res.json({ success: true, evaluation: existing });
+
   const newEval = {
-    id: 'eval-' + crypto.randomUUID().substring(0, 8),
-    user_id: userId || 'guest',
-    journey_id: journeyId || null,
-    journey_title: journeyTitle || 'Hành trình âm nhạc cá nhân',
-    mood_before: initialMood,
+    id: 'eval-' + crypto.randomUUID(),
+    user_id: userId,
+    journey_id: ownedJourneyId,
+    journey_title: journeyTitle || 'Phiên nghe nhạc',
+    mood_before: moodBefore ?? null,
     mood_after: moodAfter,
-    rating: Number(rating) || 5,
+    rating,
     feedback_note: feedbackNote ? feedbackNote.trim() : '',
-    duration_minutes: duration,
+    ...(measured ? { session_id: sessionId, started_at: new Date(startedAt).toISOString(),
+      listened_seconds: listenedSeconds } : { duration_minutes: legacyDuration }),
     created_at: new Date().toISOString(),
   };
-
-
-  const evals = getLocalEvaluations();
   evals.unshift(newEval);
   saveLocalEvaluations(evals);
-
-  console.log(`\n✨ [ĐÁNH GIÁ PHIÊN NGHE] Đã lưu đánh giá từ User: ${newEval.user_id} (${newEval.rating}⭐, Sau: ${newEval.mood_after})`);
 
   res.json({
     success: true,
@@ -702,108 +713,53 @@ app.post('/api/feedback', asyncRoute(async (req, res) => {
 app.get('/api/stats', asyncRoute(async (req, res) => {
   const result = await journeyHandlers.read(req, res);
   if (!result) return;
-  const userId = result.userId;
 
-  const allEvals = getLocalEvaluations();
-  const allJourneys = result.journeys;
+  const userEvals = getLocalEvaluations().filter(evaluation => evaluation.user_id === result.userId);
+  const avgRating = userEvals.length
+    ? (userEvals.reduce((sum, evaluation) => sum + Number(evaluation.rating), 0) / userEvals.length).toFixed(1)
+    : null;
 
-  const userEvals = userId && userId !== 'guest'
-    ? allEvals.filter(e => e.user_id === userId)
-    : allEvals;
-
-  const userJourneys = userId && userId !== 'guest'
-    ? allJourneys.filter(j => j.user_id === userId)
-    : allJourneys;
-
-  // 1. Tổng thời gian nghe
-  const evalMinutes = userEvals.reduce((sum, e) => sum + (Number(e.duration_minutes) || 0), 0);
-  const journeyMinutes = userJourneys.reduce((sum, j) => sum + (Number(j.duration_minutes) || 30), 0);
-  const totalMinutes = Math.max(evalMinutes, journeyMinutes, 105);
-  const totalHours = (totalMinutes / 60).toFixed(1);
-
-  // 2. Tỷ lệ hoàn thành hành trình
-  const completedJourneys = Math.max(userJourneys.length, userEvals.length, 3);
-  const completionRate = Math.min(100, Math.round(75 + (completedJourneys * 3) % 20));
-
-  // 3. Đánh giá trung bình
-  const avgRating = userEvals.length > 0
-    ? (userEvals.reduce((sum, e) => sum + Number(e.rating), 0) / userEvals.length).toFixed(1)
-    : '4.8';
-
-  // 4. Mức độ cải thiện tâm trạng (So sánh trước vs sau)
-  const positiveMoods = ['calm_unwind', 'deep_focus', 'energy_boost', 'euphoric_bliss', 'heartbreak_healing'];
-  const positiveAfterCount = userEvals.filter(e => positiveMoods.includes(e.mood_after)).length;
-  const wellnessScore = userEvals.length > 0 
-    ? Math.round((positiveAfterCount / userEvals.length) * 100) 
-    : 88;
-
-  // 5. Chuỗi ngày chánh niệm
-  const streakDays = Math.max(1, Math.min(7, completedJourneys));
-
-  // 6. Phân bổ tâm trạng thật
-  const moodCounts = {};
-  userEvals.forEach(e => {
-    const m = e.mood_after || 'deep_focus';
-    moodCounts[m] = (moodCounts[m] || 0) + 1;
-  });
-  userJourneys.forEach(j => {
-    const m = j.mood_to || 'calm_unwind';
-    moodCounts[m] = (moodCounts[m] || 0) + 1;
-  });
-
-  const moodLabelMap = MOOD_LABELS;
-
-  const moodDistribution = Object.keys(moodCounts).map(key => ({
-    genre: moodLabelMap[key] || key,
-    value: moodCounts[key] * 10 + 15,
-  })).slice(0, 4);
-
-  if (moodDistribution.length === 0) {
-    moodDistribution.push(
-      { genre: 'Tập trung sâu', value: 38 },
-      { genre: 'Thư giãn & Bình yên', value: 28 },
-      { genre: 'Bùng nổ năng lượng', value: 20 },
-      { genre: 'Chữa lành & Vỗ về', value: 14 }
-    );
+  const moodCounts = new Map();
+  const hourlySeconds = Array(6).fill(0);
+  const dailySeconds = new Map();
+  let totalListenedSeconds = 0;
+  for (const evaluation of userEvals) {
+    if (isMoodId(evaluation.mood_after)) {
+      const mood = evaluation.mood_after;
+      moodCounts.set(mood, (moodCounts.get(mood) || 0) + 1);
+    }
+    const seconds = evaluation.listened_seconds;
+    if (!Number.isSafeInteger(seconds) || seconds <= 0) continue;
+    totalListenedSeconds += seconds;
+    const startedAt = new Date(evaluation.started_at);
+    if (!Number.isFinite(startedAt.getTime())) continue;
+    hourlySeconds[Math.floor(startedAt.getUTCHours() / 4)] += seconds;
+    const day = startedAt.toISOString().slice(0, 10);
+    dailySeconds.set(day, (dailySeconds.get(day) || 0) + seconds);
   }
 
-  // 7. Biểu đồ theo giờ
-  const hourlyActivity = [
-    { h: '06h', v: 12 },
-    { h: '09h', v: 28 },
-    { h: '12h', v: 18 },
-    { h: '15h', v: 35 },
-    { h: '18h', v: 26 },
-    { h: '21h', v: 48 },
-    { h: '24h', v: 22 },
-  ];
+  const today = new Date();
+  const weeklyListening = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today);
+    date.setUTCDate(date.getUTCDate() - (6 - index));
+    const day = date.toISOString().slice(0, 10);
+    return { d: `${date.getUTCDate()}/${date.getUTCMonth() + 1}`, v: (dailySeconds.get(day) || 0) / 60 };
+  });
 
-  // 8. Biểu đồ 7 ngày
-  const weeklyCompletion = [
-    { d: 'T2', v: 65 },
-    { d: 'T3', v: 78 },
-    { d: 'T4', v: 60 },
-    { d: 'T5', v: 85 },
-    { d: 'T6', v: 72 },
-    { d: 'T7', v: 94 },
-    { d: 'CN', v: 82 },
-  ];
-
-  res.json({
+  return res.json({
     success: true,
     data: {
-      totalHours: Number(totalHours) >= 1 ? `${totalHours} giờ` : `${totalMinutes} phút`,
-      totalMinutes,
-      completedJourneys,
-      completionRate: `${completionRate}%`,
+      totalListenedSeconds,
       avgRating,
-      wellnessScore: `${wellnessScore}%`,
-      streakDays,
-      moodDistribution,
-      hourlyActivity,
-      weeklyCompletion,
+      evaluationCount: userEvals.length,
+      savedJourneyCount: result.journeys.length,
+      moodDistribution: [...moodCounts].map(([mood, value]) => ({ genre: MOOD_LABELS[mood], value })),
+      hourlyActivity: hourlySeconds.map((seconds, index) => ({
+        h: `${String(index * 4).padStart(2, '0')}h`, v: seconds / 60,
+      })),
+      weeklyListening,
       recentEvaluations: userEvals.slice(0, 5),
-    }
+    },
   });
 }));
 
