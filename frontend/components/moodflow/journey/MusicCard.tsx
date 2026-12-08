@@ -3,16 +3,47 @@ import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
 import { COLORS, Track } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
 
+import { request } from '@/services/api-client';
+
 interface MusicCardProps {
   track: Track;
   onPlay: () => void;
+  initialLiked?: boolean;
+  onToggleLike?: (track: Track, isLiked: boolean) => void;
 }
 
-export default function MusicCard({ track, onPlay }: MusicCardProps) {
-  const [liked, setLiked] = useState(false);
+export default function MusicCard({
+  track,
+  onPlay,
+  initialLiked = false,
+  onToggleLike,
+}: MusicCardProps) {
+  const [liked, setLiked] = useState(initialLiked);
+  const [loadingLike, setLoadingLike] = useState(false);
+  const [likeError, setLikeError] = useState<string | null>(null);
+
+  const handleToggleLike = async () => {
+    if (loadingLike) return;
+
+    try {
+      setLoadingLike(true);
+      setLikeError(null);
+      const result = await request<{ liked: boolean }>('/tracks/like', {
+        method: 'POST',
+        body: JSON.stringify({ track }),
+      });
+      setLiked(result.liked);
+      onToggleLike?.(track, result.liked);
+    } catch (err) {
+      setLikeError(err instanceof Error ? err.message : 'Không lưu được bài thích.');
+    } finally {
+      setLoadingLike(false);
+    }
+  };
 
   return (
     <View style={styles.card}>
+      {likeError && <Text accessibilityRole="alert" style={{ color: COLORS.danger }}>{likeError}</Text>}
       {/* Cover Art */}
       <View style={styles.coverWrap}>
         {track.cover ? (
@@ -46,7 +77,8 @@ export default function MusicCard({ track, onPlay }: MusicCardProps) {
               <Icon name="play" size={12} color="#FFF" />
             </Pressable>
             <Pressable
-              onPress={() => setLiked(!liked)}
+              onPress={handleToggleLike}
+              disabled={loadingLike}
               style={styles.actionBtnTransparent}
             >
               <Icon
@@ -70,7 +102,7 @@ export default function MusicCard({ track, onPlay }: MusicCardProps) {
 
         {/* Reason */}
         {track.reason ? (
-          <Text style={styles.reasonText}>"{track.reason}"</Text>
+          <Text style={styles.reasonText}>“{track.reason}”</Text>
         ) : null}
       </View>
     </View>

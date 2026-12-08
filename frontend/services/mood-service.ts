@@ -1,7 +1,10 @@
 import { supabase } from '@/lib/supabase';
+import { getCurrentUser } from './settings-service';
 import {
   MOODS, ACTIVITIES, Mood, Activity, GradientColors, isMoodId, isActivityId,
 } from '@/constants/moodflow';
+
+const BACKEND_URL = 'http://localhost:5000';
 
 type CatalogReason = 'FETCH_ERROR' | 'INVALID_CATALOG' | 'NULL_DEFAULT';
 
@@ -28,12 +31,33 @@ async function loadCatalog<T extends { id: string }>(
   };
 
   let rows: unknown;
+  let response: Response | undefined;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const { data, error } = await supabase.from(table).select('*').order('display_order', { ascending: true });
-    if (error) return reject('FETCH_ERROR');
-    rows = data;
+    response = await fetch(`${BACKEND_URL}/api/${table}`, { signal: controller.signal });
   } catch {
-    return reject('FETCH_ERROR');
+    diagnose('FETCH_ERROR');
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  if (response?.ok) {
+    try {
+      const json = await response.json();
+      if (json?.success !== true) return reject('INVALID_CATALOG');
+      rows = json.data;
+    } catch {
+      return reject('INVALID_CATALOG');
+    }
+  } else {
+    try {
+      const { data, error } = await supabase.from(table).select('*').order('display_order', { ascending: true });
+      if (error) return reject('FETCH_ERROR');
+      rows = data;
+    } catch {
+      return reject('FETCH_ERROR');
+    }
   }
 
   if (!Array.isArray(rows) || rows.length !== fallback.length) return reject('INVALID_CATALOG');
@@ -91,25 +115,13 @@ export async function getActivitiesFromBackend(): Promise<Activity[]> {
 }
 
 /**
- * Lấy hồ sơ người dùng thực tế từ Backend Supabase
+ * Lấy hồ sơ người dùng thực tế từ Backend Express JWT Token hoặc Supabase
  */
 export async function getCurrentUserProfile(): Promise<{ displayName: string; email?: string } | null> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return null;
-
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('display_name')
-      .eq('id', user.id)
-      .single();
-
-    const name = profile?.display_name || user.user_metadata?.display_name || user.email?.split('@')[0] || 'Người nghe';
-    return {
-      displayName: name,
-      email: user.email,
-    };
-  } catch (e) {
+    const user = await getCurrentUser();
+    return { displayName: user.displayName, email: user.email };
+  } catch {
     return null;
   }
 }

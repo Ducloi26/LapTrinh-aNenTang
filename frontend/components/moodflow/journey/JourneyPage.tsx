@@ -1,28 +1,28 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, Track, moodById } from '@/constants/moodflow';
+import { COLORS, Track, JourneySelection } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
 import MusicCard from '@/components/moodflow/journey/MusicCard';
+import JourneyPrivacyControl from '@/components/moodflow/journey/JourneyPrivacyControl';
 import { Journey, Stage, fmtMin } from '@/services/journey-generator';
+import { deleteJourney, saveJourney } from '@/services/journey-service';
 
 interface JourneyPageProps {
   journey: Journey | null;
-  state: {
-    moodFrom: string;
-    moodTo: string;
-  };
+  state: JourneySelection;
   onPlayTrack: (track: Track, stage: Stage, stageIndex: number) => void;
+  onJourneyChange: (journey: Journey) => void;
 }
 
 export default function JourneyPage({
   journey,
-  state,
   onPlayTrack,
+  onJourneyChange,
 }: JourneyPageProps) {
-  const [saved, setSaved] = useState(false);
-  const from = moodById(state.moodFrom);
-  const to = moodById(state.moodTo);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const saved = !!journey?.id;
 
   if (!journey) {
     return (
@@ -30,12 +30,15 @@ export default function JourneyPage({
         <Icon name="sparkles" size={32} color={COLORS.faint} />
         <Text style={styles.emptyTitle}>Chưa có hành trình nào</Text>
         <Text style={styles.emptySub}>
-          Quay lại Trang chủ, chọn tâm trạng và nhấn "Tạo Music Journey của tôi"
+          Quay lại Trang chủ, chọn tâm trạng và nhấn “Tạo Music Journey của tôi”
           để bắt đầu.
         </Text>
       </View>
     );
   }
+
+  const from = journey.moodFrom;
+  const to = journey.moodTo;
 
   const handlePlayAll = () => {
     // Phát bài đầu tiên của giai đoạn đầu tiên
@@ -45,12 +48,33 @@ export default function JourneyPage({
     }
   };
 
-  const handleToggleSave = () => {
-    setSaved(!saved);
+  const handleToggleSave = async () => {
+    if (saving || journey.saveStatus === 'saving') return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      if (journey.id) {
+        await deleteJourney(journey.id);
+        onJourneyChange({ ...journey, id: undefined, saveStatus: undefined, saveError: undefined });
+        setFeedback('Đã bỏ lưu hành trình');
+      } else {
+        onJourneyChange(await saveJourney(journey));
+        setFeedback('Đã lưu hành trình vào thư viện trên DB.');
+      }
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Không thể lưu thay đổi.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <View style={styles.container}>
+      {journey.id && journey.saveStatus === 'saved' && journey.shareVersion !== undefined && (
+        <JourneyPrivacyControl key={journey.id} id={journey.id}
+          privacy={{ is_public: journey.isPublic === true, share_version: journey.shareVersion }}
+          onChanged={(value) => onJourneyChange({ ...journey, isPublic: value.is_public, shareVersion: value.share_version })} />
+      )}
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerBadge}>
@@ -98,6 +122,7 @@ export default function JourneyPage({
 
           <Pressable
             onPress={handleToggleSave}
+            disabled={saving || journey.saveStatus === 'saving'}
             style={[styles.saveBtn, saved && styles.saveBtnActive]}
           >
             <Icon
@@ -106,10 +131,16 @@ export default function JourneyPage({
               color={saved ? '#22D3EE' : COLORS.text}
             />
             <Text style={[styles.saveBtnText, saved && { color: '#22D3EE' }]}>
-              {saved ? 'Đã lưu vào Thư viện' : 'Lưu hành trình'}
+              {saving || journey.saveStatus === 'saving' ? 'Đang lưu...' : saved ? 'Đã lưu vào Thư viện' : 'Lưu hành trình'}
             </Text>
           </Pressable>
         </View>
+
+        {feedback || journey.saveError ? (
+          <View style={styles.feedbackBanner}>
+            <Text style={styles.feedbackText}>{feedback || journey.saveError}</Text>
+          </View>
+        ) : null}
       </View>
 
       {/* Timeline stages */}
@@ -269,6 +300,21 @@ const styles = StyleSheet.create({
   saveBtnText: {
     color: COLORS.text,
     fontSize: 13.5,
+    fontWeight: '600',
+  },
+  feedbackBanner: {
+    marginTop: 12,
+    backgroundColor: 'rgba(34, 211, 238, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(34, 211, 238, 0.3)',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    alignSelf: 'flex-start',
+  },
+  feedbackText: {
+    color: '#22D3EE',
+    fontSize: 13,
     fontWeight: '600',
   },
   timelineWrap: {

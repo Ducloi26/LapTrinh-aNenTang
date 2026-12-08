@@ -12,8 +12,11 @@ import {
   ACTIVITIES,
   DURATIONS,
   moodById,
+  Mood,
+  Activity,
   JourneySelection,
 } from '@/constants/moodflow';
+import { getMoodsFromBackend, getActivitiesFromBackend } from '@/services/mood-service';
 import SectionTitle from '@/components/moodflow/shared/SectionTitle';
 import GhostButton from '@/components/moodflow/shared/GhostButton';
 import Icon from '@/components/moodflow/shared/Icon';
@@ -28,6 +31,10 @@ interface HomePageProps {
   onOpenAI?: () => void;
   aiReady: boolean;
   userName?: string;
+  defaultsReady?: boolean;
+  defaultsError?: string | null;
+  onApplyDefaults?: () => void;
+  onRetryDefaults?: () => void;
 }
 
 export default function HomePage({
@@ -37,20 +44,49 @@ export default function HomePage({
   onOpenAI,
   aiReady,
   userName,
+  defaultsReady,
+  defaultsError,
+  onApplyDefaults,
+  onRetryDefaults,
 }: HomePageProps) {
-  const currentMood = moodById(state.moodFrom);
-  const goalMood = moodById(state.moodTo);
+  const [moodList, setMoodList] = React.useState<Mood[]>(MOODS);
+  const [actList, setActList] = React.useState<Activity[]>(ACTIVITIES);
+
+  React.useEffect(() => {
+    // Tự động đồng bộ danh mục từ Backend Express mỗi khi vào trang chủ
+    let active = true;
+    getMoodsFromBackend().then((res) => {
+      if (active) setMoodList(res);
+    });
+    getActivitiesFromBackend().then((res) => {
+      if (active) setActList(res);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const currentMood = moodList.find((m) => m.id === state.moodFrom) ?? moodById(state.moodFrom);
+  const goalMood = moodList.find((m) => m.id === state.moodTo) ?? moodById(state.moodTo);
 
   return (
     <View style={styles.container}>
       {/* Lời chào đầu trang */}
       <View style={styles.greetingBox}>
         <Text style={styles.greetingTitle}>
-          Chào bạn, {userName || 'Lợi'} 👋
+          Chào bạn, {userName || 'Người nghe'} 👋
         </Text>
         <Text style={styles.greetingSub}>
           Hôm nay tâm trí bạn đang tìm kiếm giai điệu như thế nào?
         </Text>
+      </View>
+
+      <View style={{ alignItems: 'flex-start', gap: 8, marginBottom: 20 }}>
+        <GhostButton onClick={onApplyDefaults} disabled={!defaultsReady}>Áp dụng gu mặc định</GhostButton>
+        {defaultsError ? (
+          <>
+            <Text style={{ color: COLORS.danger }}>{defaultsError}</Text>
+            <GhostButton onClick={onRetryDefaults}>Tải lại gu mặc định</GhostButton>
+          </>
+        ) : null}
       </View>
 
       {/* Thanh gọi nhanh Trợ lý AI Assistant */}
@@ -69,7 +105,7 @@ export default function HomePage({
               <View style={{ flex: 1 }}>
                 <Text style={styles.aiQuickTitle}>Trợ lý Âm nhạc Thông minh (MoodFlow AI)</Text>
                 <Text style={styles.aiQuickSub} numberOfLines={1}>
-                  Ví dụ: "Hôm nay deadline nhiều mệt mỏi", "Vừa chia tay cần tĩnh tâm"...
+                  Ví dụ: “Hôm nay deadline nhiều mệt mỏi”, “Vừa chia tay cần tĩnh tâm”…
                 </Text>
               </View>
             </View>
@@ -86,7 +122,7 @@ export default function HomePage({
         subtitle="Chọn 1 trong 8 sắc thái cảm xúc phản ánh đúng nhất trạng thái lúc này"
       />
       <View style={styles.gridWrap}>
-        {MOODS.map((m) => (
+        {moodList.map((m) => (
           <MoodCard
             key={m.id}
             mood={m}
@@ -102,7 +138,7 @@ export default function HomePage({
         subtitle="Âm nhạc sẽ tự động tối ưu dải nhịp độ BPM và tiết tấu phù hợp với hoạt động"
       />
       <View style={styles.gridWrap}>
-        {ACTIVITIES.map((a) => (
+        {actList.map((a) => (
           <ActivityCard
             key={a.id}
             activity={a}
@@ -121,7 +157,7 @@ export default function HomePage({
         <JourneyLine from={currentMood} to={goalMood} />
       </View>
       <View style={styles.ghostList}>
-        {MOODS.filter((m) => m.id !== state.moodFrom).map((m) => (
+        {moodList.filter((m) => m.id !== state.moodFrom).map((m) => (
           <GhostButton
             key={m.id}
             active={state.moodTo === m.id}
