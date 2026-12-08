@@ -1,10 +1,12 @@
 import type { PlaybackProgress } from './audio-engine.types';
+import type { FeedbackJourney } from './session-feedback';
 
 export interface ListeningContext {
   journeyId?: string | null;
   moodId?: string | null;
   activityId?: string | null;
   stage?: string | null;
+  feedbackJourney?: FeedbackJourney;
 }
 
 export type ListeningEndReason = 'ended' | 'changed' | 'stopped' | 'error' | 'signed_out';
@@ -32,7 +34,7 @@ interface ActiveListen {
 }
 
 let sequence = 0;
-function newPlaybackId() {
+export function newListeningId() {
   // Correlation ID, not an authentication token. Stable across retries of this listen.
   return `${Date.now().toString(36)}-${(++sequence).toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
@@ -58,6 +60,7 @@ export class ListeningHistoryTracker {
     private readonly save: (record: ListeningRecord) => void,
     private readonly clock: () => number = () => performance.now(),
     private readonly playedAt: () => string = () => new Date().toISOString(),
+    private readonly onListened?: (seconds: number, journey?: FeedbackJourney) => void,
   ) {}
 
   setUser(userId: string | null) {
@@ -76,7 +79,7 @@ export class ListeningHistoryTracker {
     if (!trackId) return;
     this.current = {
       trackId, context: { ...context }, userId: this.userId,
-      playbackId: newPlaybackId(), seconds: 0, elapsedBudget: 0, duration: 0, playedAt: null, previous: null,
+      playbackId: newListeningId(), seconds: 0, elapsedBudget: 0, duration: 0, playedAt: null, previous: null,
     };
   }
 
@@ -98,6 +101,7 @@ export class ListeningHistoryTracker {
         const heard = Math.min(movement, Math.max(0, listen.elapsedBudget + 0.1));
         listen.seconds += heard;
         listen.elapsedBudget -= heard;
+        if (heard > 0) this.onListened?.(heard, listen.context.feedbackJourney);
       }
     }
     if (!status.isPlaying || status.isBuffering) listen.elapsedBudget = 0;
@@ -116,8 +120,9 @@ export class ListeningHistoryTracker {
     // Detach before enqueueing: end + next-track + stop must not insert twice.
     this.current = null;
     if (!listen?.userId || !listen.playedAt || listen.seconds < 5 || listen.duration <= 0) return;
+    const { feedbackJourney: _feedbackJourney, ...historyContext } = listen.context;
     const record: ListeningRecord = {
-      ...listen.context,
+      ...historyContext,
       userId: listen.userId, trackId: listen.trackId, playbackId: listen.playbackId,
       listenedSec: Math.floor(listen.seconds + 1e-6), durationSec: listen.duration,
       playedAt: listen.playedAt, endReason,

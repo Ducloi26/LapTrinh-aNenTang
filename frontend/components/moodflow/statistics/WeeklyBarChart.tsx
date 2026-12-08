@@ -7,8 +7,8 @@ interface WeeklyBarChartProps {
 }
 
 export default function WeeklyBarChart({ data }: WeeklyBarChartProps) {
+  const maxVal = Math.max(1 / 60, ...data.map((d) => d.v));
   if (Platform.OS === 'web') {
-    const maxVal = 100;
     const width = 460;
     const height = 150;
     const padding = 24;
@@ -75,7 +75,7 @@ export default function WeeklyBarChart({ data }: WeeklyBarChartProps) {
     <View style={styles.container}>
       {data.map((d) => (
         <View key={d.d} style={styles.col}>
-          <View style={[styles.bar, { height: (d.v / 100) * 80 }]} />
+          <View style={[styles.bar, { height: (d.v / maxVal) * 80 }]} />
           <Text style={styles.text}>{d.d}</Text>
         </View>
       ))}

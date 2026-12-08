@@ -61,7 +61,8 @@ export async function request<T = Record<string, unknown>>(path: string, options
   options.signal?.addEventListener('abort', abort, { once: true });
   const timeout = setTimeout(abort, 15000);
   try {
-    const response = await fetch(`http://localhost:5000/api${path}`, {
+    const backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:5000';
+    const response = await fetch(`${backendUrl}/api${path}`, {
       ...options, signal: controller.signal,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     });

@@ -35,6 +35,7 @@ interface NowPlayingModalProps {
   onClose: () => void;
   onNext?: () => void;
   onPrev?: () => void;
+  onFinishSession?: () => void;
 }
 
 export default function NowPlayingModal({
@@ -49,6 +50,7 @@ export default function NowPlayingModal({
   onClose,
   onNext,
   onPrev,
+  onFinishSession,
 }: NowPlayingModalProps) {
   const { width } = useWindowDimensions();
   const isMobile = width < 768;
@@ -261,6 +263,11 @@ export default function NowPlayingModal({
                 <Icon name="skipforward" size={20} color="#FFF" />
               </Pressable>
             </View>
+            {onFinishSession && (
+              <Pressable accessibilityRole="button" onPress={onFinishSession} style={styles.finishSessionBtn}>
+                <Text style={styles.mainPlayText}>Kết thúc phiên</Text>
+              </Pressable>
+            )}
           </View>
         </ScrollView>
       </View>
@@ -307,6 +314,7 @@ function formatTime(seconds: number) {
 }
 
 const styles = StyleSheet.create({
+  finishSessionBtn: { alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 12 },
   gradient: {
     flex: 1,
   },

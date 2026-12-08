@@ -10,58 +10,37 @@ import {
   ScrollView,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, MOODS, MoodId, isMoodId, isDurationMinutes, moodById } from '@/constants/moodflow';
+import { COLORS, MOODS, MoodId, moodById } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
-
 import { request } from '@/services/api-client';
+import { fmtMin } from '@/services/journey-generator';
+import { FeedbackSession, removePendingFeedback } from '@/services/session-feedback';
 
 interface SessionFeedbackModalProps {
-  visible: boolean;
+  session: FeedbackSession;
   onClose: () => void;
   onFeedbackSubmitted?: () => void;
-  userId?: string;
-  journey?: {
-    id?: string;
-    title?: string;
-    moodFrom?: { id: string };
-    mood_from?: string;
-    totalMin?: number;
-    duration_min?: number;
-    duration_minutes?: number;
-    avg_bpm?: number;
-  } | null;
 }
 
 export default function SessionFeedbackModal({
-  visible,
+  session,
   onClose,
   onFeedbackSubmitted,
-  userId = 'guest',
-  journey,
 }: SessionFeedbackModalProps) {
-  const [selectedMoodAfter, setSelectedMoodAfter] = useState<MoodId>('calm_unwind');
-  const [rating, setRating] = useState<number>(5);
+  const [selectedMoodAfter, setSelectedMoodAfter] = useState<MoodId | null>(null);
+  const [rating, setRating] = useState(0);
   const [feedbackNote, setFeedbackNote] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const initialMood = journey?.moodFrom?.id ?? journey?.mood_from;
-  const moodBefore = isMoodId(initialMood) ? initialMood : 'deep_focus';
-  const initialDuration = journey?.totalMin ?? journey?.duration_min ?? journey?.duration_minutes;
-  const durationMinutes = isDurationMinutes(initialDuration) ? initialDuration : 30;
-  const beforeMoodObj = moodById(moodBefore);
+  const { journey, listenedSeconds } = session;
+  const beforeMoodObj = journey && moodById(journey.moodBefore);
   const scope = React.useRef<AbortController | null>(null);
-  const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   React.useEffect(() => {
     const controller = new AbortController();
     scope.current = controller;
-    setSubmitting(false); setErrorMsg(null); setSuccessMsg(null);
-    return () => {
-      controller.abort();
-      if (closeTimer.current) clearTimeout(closeTimer.current);
-    };
-  }, [visible, userId]);
+    return () => controller.abort();
+  }, []);
 
   const ratingDescriptions: { [key: number]: string } = {
     1: 'Chưa thấy chuyển biến rõ rệt',
@@ -73,7 +52,7 @@ export default function SessionFeedbackModal({
 
   const handleSubmit = async () => {
     const signal = scope.current?.signal;
-    if (!visible || !signal || signal.aborted || submitting) return;
+    if (!signal || signal.aborted || submitting || !selectedMoodAfter || !rating) return;
     try {
       setSubmitting(true);
       setErrorMsg(null);
@@ -82,25 +61,22 @@ export default function SessionFeedbackModal({
         method: 'POST',
         signal,
         body: JSON.stringify({
-          journeyId: journey?.id || null,
-          journeyTitle: journey?.title || 'Hành trình trị liệu cá nhân',
-          moodBefore: moodBefore,
+          sessionId: session.id,
+          startedAt: session.startedAt,
+          journeyId: journey?.id ?? null,
+          journeyTitle: (journey?.title || 'Phiên nghe nhạc').slice(0, 200),
+          moodBefore: journey?.moodBefore ?? null,
           moodAfter: selectedMoodAfter,
           rating,
           feedbackNote: feedbackNote.trim(),
-          durationMinutes,
+          listenedSeconds,
         }),
       });
 
-      if (!signal.aborted) {
-        setSuccessMsg('✨ Đã lưu đánh giá thành công! Số liệu thống kê đã được cập nhật.');
-        closeTimer.current = setTimeout(() => {
-          setSuccessMsg(null);
-          setFeedbackNote('');
-          if (onFeedbackSubmitted) onFeedbackSubmitted();
-          onClose();
-        }, 1200);
-      }
+      await removePendingFeedback(session).catch(() => {});
+      if (signal.aborted) return;
+      onFeedbackSubmitted?.();
+      onClose();
     } catch (err: any) {
       if (!signal.aborted) setErrorMsg(err.message || 'Không thể kết nối đến máy chủ.');
     } finally {
@@ -109,7 +85,7 @@ export default function SessionFeedbackModal({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.modalCard}>
           {/* Header */}
@@ -117,9 +93,9 @@ export default function SessionFeedbackModal({
             <View style={styles.headerTitleWrap}>
               <Text style={styles.headerIcon}>🧘</Text>
               <View style={styles.headerCopy}>
-                <Text style={styles.headerTitle}>Đánh giá Phiên Trị liệu</Text>
+                <Text style={styles.headerTitle}>Đánh giá phiên nghe</Text>
                 <Text style={styles.headerSubtitle}>
-                  Khảo sát cảm xúc giúp tối ưu hóa thuật toán âm nhạc cho bạn
+                  Chọn tâm trạng sau khi nghe và số sao đánh giá.
                 </Text>
               </View>
             </View>
@@ -131,19 +107,15 @@ export default function SessionFeedbackModal({
 
           <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
             {/* Journey Meta Badge */}
-            {journey && (
-              <View style={styles.journeyBadge}>
-                <Text style={styles.journeyBadgeTitle}>🎵 {journey.title || 'Hành trình vừa nghe'}</Text>
-                <Text style={styles.journeyBadgeSub}>
-                  Thời lượng: {durationMinutes} phút · Nhịp trống: {journey.avg_bpm || 75} BPM
+            <View style={styles.journeyBadge}>
+              <Text style={styles.journeyBadgeTitle}>🎵 {journey?.title || 'Phiên nghe nhạc'}</Text>
+              <Text style={styles.journeyBadgeSub}>Đã nghe {fmtMin(listenedSeconds / 60)}</Text>
+              {beforeMoodObj && (
+                <Text style={styles.moodBeforeTag}>
+                  Tâm trạng trước khi nghe: {beforeMoodObj.emoji} {beforeMoodObj.label}
                 </Text>
-                {beforeMoodObj && (
-                  <Text style={styles.moodBeforeTag}>
-                    Tâm trạng trước khi nghe: {beforeMoodObj.emoji} {beforeMoodObj.label}
-                  </Text>
-                )}
-              </View>
-            )}
+              )}
+            </View>
 
             {/* Step 1: Chọn tâm trạng sau khi nghe */}
             <Text style={styles.sectionLabel}>1. Tâm trạng của bạn sau khi nghe thế nào?</Text>
@@ -201,6 +173,7 @@ export default function SessionFeedbackModal({
               numberOfLines={3}
               value={feedbackNote}
               onChangeText={setFeedbackNote}
+              maxLength={5000}
               placeholder="Ví dụ: Giai đoạn 3 nâng đỡ tinh thần rất tốt, nhịp tim mình ổn định hơn..."
               placeholderTextColor={COLORS.faint}
             />
@@ -211,11 +184,6 @@ export default function SessionFeedbackModal({
               </View>
             )}
 
-            {successMsg && (
-              <View style={styles.successBox}>
-                <Text style={styles.successText}>{successMsg}</Text>
-              </View>
-            )}
           </ScrollView>
 
           {/* Footer Actions */}
@@ -226,8 +194,8 @@ export default function SessionFeedbackModal({
 
             <Pressable
               onPress={handleSubmit}
-              disabled={submitting}
-              style={styles.submitBtnWrap}
+              disabled={submitting || !selectedMoodAfter || !rating}
+              style={[styles.submitBtnWrap, (!selectedMoodAfter || !rating) && { opacity: 0.5 }]}
             >
               <LinearGradient
                 colors={['#22D3EE', '#8B5CF6']}
@@ -433,19 +401,6 @@ const styles = StyleSheet.create({
     color: '#EF4444',
     fontSize: 12,
     fontWeight: '600',
-  },
-  successBox: {
-    padding: 10,
-    borderRadius: 8,
-    backgroundColor: 'rgba(34, 211, 238, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(34, 211, 238, 0.3)',
-    marginBottom: 12,
-  },
-  successText: {
-    color: '#22D3EE',
-    fontSize: 12.5,
-    fontWeight: '700',
   },
   footerRow: {
     flexDirection: 'row',

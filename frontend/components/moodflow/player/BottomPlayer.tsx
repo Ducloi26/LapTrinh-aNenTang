@@ -18,7 +18,7 @@ interface BottomPlayerProps {
   onOpenNowPlaying: () => void;
   onNext?: () => void;
   onPrev?: () => void;
-  onFinishJourney?: () => void;
+  onFinishSession?: () => void;
 }
 
 function formatTime(seconds: number) {
@@ -30,7 +30,7 @@ export default function BottomPlayer({
   onOpenNowPlaying,
   onNext,
   onPrev,
-  onFinishJourney,
+  onFinishSession,
 }: BottomPlayerProps) {
   const {
     nowPlaying,
@@ -203,24 +203,25 @@ export default function BottomPlayer({
         {!isMobile && playbackControls}
 
         <View style={[styles.rightSection, isMobile ? styles.rightSectionCompact : styles.rightSectionWide]}>
-          {onFinishJourney && (
+          {onFinishSession ? (
             <Pressable
-              onPress={onFinishJourney}
+              onPress={onFinishSession}
               style={styles.finishBtn}
               accessibilityRole="button"
-              accessibilityLabel="Đánh giá hành trình"
+              accessibilityLabel="Kết thúc phiên nghe"
             >
-              <Text style={styles.finishBtnText}>🏁 Đánh giá</Text>
+              <Text style={styles.finishBtnText}>Kết thúc phiên</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dừng phát"
+              onPress={() => void stop()}
+              style={styles.rightBtn}
+            >
+              <View style={styles.stopIcon} />
             </Pressable>
           )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dừng phát"
-            onPress={() => void stop()}
-            style={styles.rightBtn}
-          >
-            <View style={styles.stopIcon} />
-          </Pressable>
           <Pressable
             onPress={onOpenNowPlaying}
             style={styles.rightBtn}

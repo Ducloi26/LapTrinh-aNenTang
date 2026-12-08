@@ -219,7 +219,7 @@ export class PlayerService {
     }
   }
 
-  private captureHistory() {
+  captureHistory() {
     const progress = this.music?.getProgress?.();
     if (progress) this.history?.update(progress);
   }
