@@ -9,7 +9,8 @@ import {
   StageKey,
 } from '@/constants/moodflow';
 import type { DNARecommendationPreferences } from '@/services/dna-service';
-import { selectionKey } from './track-selection';
+import type { MusicPreferences } from './ai-prompt-parser';
+import { compareAssistantTracks, isInstrumentalTrack, selectionKey } from './track-selection';
 
 export interface Stage {
   key: StageKey;
@@ -91,9 +92,10 @@ export function generateJourney(params: {
   trackPool?: Record<string, Track[]>;
   preferences?: DNARecommendationPreferences;
   recentTrackIds?: string[];
+  assistantMusic?: MusicPreferences;
   random?: () => number;
 }): Journey {
-  const { moodFrom, moodTo, activity, duration, trackPool = TRACK_POOL, preferences,
+  const { moodFrom, moodTo, activity, duration, trackPool = TRACK_POOL, preferences, assistantMusic,
     recentTrackIds = [], random = Math.random } = params;
   const totalSeconds = duration * 60;
   const activityConfig = ACTIVITIES.find((item) => item.id === activity)!;
@@ -117,14 +119,14 @@ export function generateJourney(params: {
     const start = t;
     t += stageSeconds;
     const source = catalog?.length
-      ? (matching?.length ? matching : catalog)
+      ? (matching?.length && !assistantMusic?.tempo && !assistantMusic?.instrumental ? matching : catalog)
       : trackPool[tpl.pool]?.length ? trackPool[tpl.pool] : Object.values(trackPool).flat();
     const pool = [...new Map(source.map(track => [selectionKey(track), track])).values()];
     
     // Mỗi giai đoạn chọn từ 1 đến 2 bài hát phù hợp thời lượng
     const trackCount = Math.min(pool.length, Math.max(1, Math.round(stageMin / 10)));
 
-    const stageProgress = i / Math.max(JOURNEY_4_STAGES.length - 1, 1);
+    const stageProgress = assistantMusic ? [0, 0.35, 0.75, 1][i] : i / Math.max(JOURNEY_4_STAGES.length - 1, 1);
     const targetEnergy = Math.min(100, Math.max(0,
       moodFrom.targetEnergy +
       (moodTo.targetEnergy - moodFrom.targetEnergy) * stageProgress +
@@ -141,7 +143,9 @@ export function generateJourney(params: {
         ? preferenceScore(track, targetEnergy, targetTempo, preferences)
         : catalog?.length ? -Math.abs(track.energy - targetEnergy) : 0,
       tie: random(),
-    })).sort((a, b) => a.used - b.used || a.recent - b.recent || b.score - a.score || a.tie - b.tie)
+    })).sort((a, b) => a.used - b.used
+      || (assistantMusic ? compareAssistantTracks(a.track, b.track, assistantMusic) : 0)
+      || a.recent - b.recent || b.score - a.score || a.tie - b.tie)
       .map(({ track }) => track);
 
     const tracks: Track[] = Array.from({ length: trackCount }, (_, idx) => {
@@ -150,7 +154,12 @@ export function generateJourney(params: {
       return {
         ...base,
         mood: i === 0 ? moodFrom.label : moodTo.label,
-        reason: base.psychologicalEffect 
+        reason: assistantMusic
+          ? [`${base.genre}${base.bpm !== undefined ? ` · ${base.bpm} BPM` : ''}.`,
+            `Năng lượng ${base.energy}/100, mục tiêu chặng ${Math.round(targetEnergy)}/100.`,
+            assistantMusic.instrumental && (isInstrumentalTrack(base) ? 'Bản không lời.' : 'Chưa xác nhận đây là bản không lời.'),
+          ].filter(Boolean).join(' ')
+          : base.psychologicalEffect
           ? `[Tác dụng: ${base.psychologicalEffect}] - ${reasonFor(base, activity, moodFrom, moodTo, i)}`
           : reasonFor(base, activity, moodFrom, moodTo, i),
       };

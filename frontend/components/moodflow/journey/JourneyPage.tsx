@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, Track, JourneySelection } from '@/constants/moodflow';
+import { COLORS, Track } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
 import MusicCard from '@/components/moodflow/journey/MusicCard';
 import JourneyPrivacyControl from '@/components/moodflow/journey/JourneyPrivacyControl';
@@ -10,7 +10,6 @@ import { deleteJourney, saveJourney } from '@/services/journey-service';
 
 interface JourneyPageProps {
   journey: Journey | null;
-  state: JourneySelection;
   readOnly?: boolean;
   onPlayTrack: (track: Track, stage: Stage, stageIndex: number) => void;
   onJourneyChange: (journey: Journey) => void;
@@ -102,7 +101,7 @@ export default function JourneyPage({
             <>
               <View style={styles.metaDot} />
               <View style={styles.metaItem}>
-                <Text style={styles.metaText}>Mục tiêu: {journey.activityLabel}</Text>
+                <Text style={styles.metaText}>Hoạt động: {journey.activityLabel}</Text>
               </View>
             </>
           ) : null}

@@ -11,10 +11,10 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
-  COLORS, Mood, Track, moodById, ACTIVITIES, isMoodId, isActivityId, isDurationMinutes,
+  COLORS, Mood, Track, moodById, ACTIVITIES, DURATIONS, MOODS, isMoodId, isActivityId, isDurationMinutes,
 } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
-import { parseMusicRequest, AIParsedResult } from '@/services/ai-prompt-parser';
+import { parseMusicRequest, AIParsedResult, QUICK_PROMPTS } from '@/services/ai-prompt-parser';
 import { musicReplyText, recommendMusic } from '@/services/ai-music-reply';
 import { fmtMin } from '@/services/journey-generator';
 import { selectionKey } from '@/services/track-selection';
@@ -44,17 +44,27 @@ export default function AIAssistantModal({
   const [input, setInput] = useState('');
   const [parsed, setParsed] = useState<AIParsedResult | null>();
   const [error, setError] = useState('');
+  const [editing, setEditing] = useState<AIParsedResult['defaults'][number] | null>(null);
   const recommendations = useMemo(() => parsed ? recommendMusic(parsed, libraryTracks) : [], [parsed, libraryTracks]);
+  const duration = parsed ? DURATIONS.reduce((nearest, { id }) =>
+    Math.abs(parsed.duration - id) <= Math.abs(parsed.duration - nearest) ? id : nearest, DURATIONS[0].id) : null;
 
-  const handleSend = () => {
-    if (!input.trim()) return;
+  const handleSend = (text: string) => {
+    if (!text.trim()) return;
+    setInput(text);
     setError('');
+    setEditing(null);
     try {
-      setParsed(parseMusicRequest(input, currentMood.id));
+      setParsed(parseMusicRequest(text, currentMood.id));
     } catch {
       setParsed(undefined);
       setError('Không thể xử lý lựa chọn. Vui lòng thử lại.');
     }
+  };
+
+  const close = () => {
+    setEditing(null);
+    setOpen(false);
   };
 
   if (!open) {
@@ -91,7 +101,7 @@ export default function AIAssistantModal({
           <Icon name="sparkles" size={16} color="#67E8F9" />
           <Text style={styles.popoverTitle}>MoodFlow AI</Text>
         </View>
-        <Pressable onPress={() => setOpen(false)} accessibilityRole="button" accessibilityLabel="Đóng trợ lý AI" style={styles.closeBtn}>
+        <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Đóng trợ lý AI" style={styles.closeBtn}>
           <Icon name="close" size={16} color={COLORS.faint} />
         </Pressable>
       </View>
@@ -99,6 +109,13 @@ export default function AIAssistantModal({
       {/* Body */}
       <ScrollView style={styles.popoverBody} contentContainerStyle={styles.bodyContent}
         keyboardShouldPersistTaps="handled">
+        {!parsed && <View style={styles.recommendations}>
+          {QUICK_PROMPTS.map(prompt => (
+            <Pressable key={prompt} accessibilityRole="button" onPress={() => handleSend(prompt)} style={styles.trackButton}>
+              <Text style={styles.trackTitle}>{prompt}</Text>
+            </Pressable>
+          ))}
+        </View>}
         {!parsed ? (
           <Text style={styles.hintText} accessibilityLiveRegion="polite">
             {parsed === null
@@ -124,38 +141,43 @@ export default function AIAssistantModal({
             ) : (
               <Text style={styles.hintText}>{catalogLoading ? 'Đang tải bài hát từ kho nhạc…' : 'Kho nhạc hiện chưa có bài phù hợp để phát.'}</Text>
             )}
-            <View style={styles.resultRow}>
-              <Text style={styles.resultLabel}>Mood hiện tại</Text>
-              <Text style={styles.resultVal}>
-                {moodById(parsed.mood).emoji} {moodById(parsed.mood).label}
-              </Text>
-            </View>
-            <View style={styles.resultRow}>
-              <Text style={styles.resultLabel}>Hoạt động</Text>
-              <Text style={styles.resultVal}>
-                {ACTIVITIES.find((a) => a.id === parsed.activity)?.label}
-              </Text>
-            </View>
-            <View style={styles.resultRow}>
-              <Text style={styles.resultLabel}>Mục tiêu</Text>
-              <Text style={styles.resultVal}>
-                {moodById(parsed.goal).emoji} {moodById(parsed.goal).label}
-              </Text>
-            </View>
-            <View style={styles.resultRow}>
-              <Text style={styles.resultLabel}>Thời lượng</Text>
-              <Text style={styles.resultVal}>{fmtMin(parsed.duration)}</Text>
-            </View>
+            {([
+              { key: 'mood', label: 'Tâm trạng hiện tại', options: MOODS },
+              { key: 'activity', label: 'Hoạt động', options: ACTIVITIES },
+              { key: 'goal', label: 'Mục tiêu', options: MOODS },
+              { key: 'duration', label: 'Thời lượng', options: DURATIONS },
+            ] as const).map(({ key, label, options }) => {
+              const selected = key === 'duration' ? duration : parsed[key];
+              return <View key={key} style={styles.field}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: editing === key }}
+                  onPress={() => setEditing(editing === key ? null : key)} style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>{label}{parsed.defaults.includes(key) ? ' · mặc định' : ''}</Text>
+                  <Text style={styles.resultVal}>{options.find(option => option.id === selected)?.label} · Đổi</Text>
+                </Pressable>
+                {editing === key && options.map(option => (
+                  <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: option.id === selected }}
+                    style={styles.trackButton} onPress={() => {
+                      setParsed({ ...parsed, [key]: option.id, defaults: parsed.defaults.filter(field => field !== key) });
+                      setEditing(null);
+                    }}>
+                    <Text style={styles.trackTitle}>{option.label}</Text>
+                  </Pressable>
+                ))}
+              </View>;
+            })}
+            {duration !== null && duration !== parsed.duration && <Text style={styles.hintText}>
+              Bạn yêu cầu {fmtMin(parsed.duration)}. App chọn mốc gần nhất là {fmtMin(duration)}.
+            </Text>}
 
             <Pressable
               onPress={() => {
                 if (!isMoodId(parsed.mood) || !isMoodId(parsed.goal)
-                  || !isActivityId(parsed.activity) || !isDurationMinutes(parsed.duration)) {
+                  || !isActivityId(parsed.activity) || !isDurationMinutes(duration)) {
                   setError('Lựa chọn không hợp lệ. Vui lòng thử lại.');
                   return;
                 }
-                applyFromAI(parsed);
-                setOpen(false);
+                applyFromAI({ ...parsed, duration });
+                close();
                 setParsed(undefined);
                 setInput('');
                 setError('');
@@ -182,12 +204,12 @@ export default function AIAssistantModal({
           value={input}
           maxLength={1000}
           onChangeText={setInput}
-          onSubmitEditing={handleSend}
+          onSubmitEditing={() => handleSend(input)}
           placeholder="Mình đang mệt, cần tập trung để học…"
           placeholderTextColor={COLORS.faint}
           style={styles.input}
         />
-        <Pressable onPress={handleSend} accessibilityRole="button" accessibilityLabel="Gửi mô tả cho AI" style={styles.sendBtn}>
+        <Pressable onPress={() => handleSend(input)} accessibilityRole="button" accessibilityLabel="Gửi mô tả cho AI" style={styles.sendBtn}>
           <Icon name="send" size={14} color="#FFF" />
         </Pressable>
       </View>
@@ -195,7 +217,7 @@ export default function AIAssistantModal({
   );
 
   return height < 440 ? (
-    <Modal transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+    <Modal transparent animationType="fade" onRequestClose={close}>
       <View style={styles.modalBackdrop}>{panel}</View>
     </Modal>
   ) : (
@@ -299,6 +321,7 @@ const styles = StyleSheet.create({
   trackInfo: { flex: 1, minWidth: 0 },
   trackTitle: { color: COLORS.text, fontSize: 13, fontWeight: '600' },
   trackArtist: { color: COLORS.muted, fontSize: 12 },
+  field: { gap: 5 },
   resultRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

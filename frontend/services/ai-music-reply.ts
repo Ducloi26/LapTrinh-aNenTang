@@ -1,6 +1,6 @@
 import { ACTIVITIES, moodById, Track } from '@/constants/moodflow';
 import type { AIParsedResult } from './ai-prompt-parser';
-import { selectionKey } from './track-selection';
+import { compareAssistantTracks, selectionKey } from './track-selection';
 import { resolveTrackSource } from './track-source';
 
 export function musicReplyText({ activity, mood, goal }: AIParsedResult): string {
@@ -16,7 +16,7 @@ export function musicReplyText({ activity, mood, goal }: AIParsedResult): string
   return 'Bạn có thể bắt đầu với vài bài có nhịp đều để giữ tập trung khi học hoặc làm việc.';
 }
 
-export function recommendMusic({ activity, goal }: AIParsedResult, catalog: Track[]): Track[] {
+export function recommendMusic({ activity, goal, music }: AIParsedResult, catalog: Track[]): Track[] {
   const isQuiet = activity === 'sleep' || activity === 'meditation' || goal === 'calm_unwind';
   const [minBpm, maxBpm] = ACTIVITIES.find(item => item.id === activity)!.bpmRange;
   const energy = moodById(goal).targetEnergy;
@@ -35,5 +35,6 @@ export function recommendMusic({ activity, goal }: AIParsedResult, catalog: Trac
     const score = (fitsBpm ? 2 : 0) + (fitsGenre ? 1 : 0) - Math.abs(track.energy - energy) / 100;
     candidates.push({ track, score });
   }
-  return candidates.sort((a, b) => b.score - a.score).slice(0, 3).map(({ track }) => track);
+  return candidates.sort((a, b) => compareAssistantTracks(a.track, b.track, music) || b.score - a.score)
+    .slice(0, 3).map(({ track }) => track);
 }

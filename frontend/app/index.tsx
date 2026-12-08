@@ -1,9 +1,10 @@
-import { COLORS, moodById, Track, TRACK_POOL, JourneySelection, NAV_ITEMS } from "@/constants/moodflow";
+import { COLORS, isDurationMinutes, moodById, Track, TRACK_POOL, JourneySelection, NAV_ITEMS } from "@/constants/moodflow";
 import { PlayerQueueEntry, usePlayer } from "@/contexts/PlayerContext";
 import { supabase } from "@/lib/supabase";
 import { AIParsedResult } from "@/services/ai-prompt-parser";
 import { presetForMoodActivity } from "@/services/audio-presets";
 import { generateJourney, Journey, Stage } from "@/services/journey-generator";
+import { playScan } from '@/services/scan-audio';
 import { normalizeSavedJourney } from "@/services/journey-library";
 import { loadMusicCatalog } from "@/services/track-catalog";
 import { trackKey } from "@/services/track-source";
@@ -22,6 +23,7 @@ import {
   Text,
   useWindowDimensions,
   ActivityIndicator,
+  AppState,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -66,6 +68,7 @@ export default function MoodFlowMain() {
   const {
     localPreview,
     playTrack: selectTrack,
+    pause: pausePlayback,
     togglePlay,
     stop: stopPlayback,
     setPreset,
@@ -183,20 +186,34 @@ export default function MoodFlowMain() {
   const [aiReady, setAiReady] = useState(false);
   const [nowPlayingModal, setNowPlayingModal] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [assistantScan, setAssistantScan] = useState(false);
   const [generationStep, setGenerationStep] = useState(0);
   const generationVersion = React.useRef(0);
   const generationInterval = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const generationTimeout = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const generationRequest = React.useRef<AbortController | null>(null);
+  const generationScan = React.useRef<ReturnType<typeof playScan> | null>(null);
 
-  const cancelGeneration = () => {
+  const cancelGeneration = React.useCallback(() => {
     generationVersion.current += 1;
     if (generationInterval.current) clearInterval(generationInterval.current);
     if (generationTimeout.current) clearTimeout(generationTimeout.current);
     generationRequest.current?.abort();
-  };
+    generationScan.current?.();
+    generationScan.current = null;
+  }, []);
 
-  React.useEffect(() => () => cancelGeneration(), []);
+  React.useEffect(() => () => cancelGeneration(), [cancelGeneration]);
+  React.useEffect(() => {
+    if (!assistantScan || !isGenerating) return;
+    const subscription = AppState.addEventListener('change', (status) => {
+      if (status === 'background') {
+        cancelGeneration();
+        setIsGenerating(false);
+      }
+    });
+    return () => subscription.remove();
+  }, [assistantScan, cancelGeneration, isGenerating]);
 
   React.useEffect(() => {
     setAiReady(true);
@@ -320,12 +337,17 @@ export default function MoodFlowMain() {
   };
 
   // Trigger Journey Generation with 5-step animation
-  const triggerGenerateJourney = (customState?: typeof state) => {
+  const triggerGenerateJourney = (customState?: typeof state, assistantMusic?: AIParsedResult['music']) => {
     cancelGeneration();
     const version = generationVersion.current;
     const controller = new AbortController();
     generationRequest.current = controller;
     const activeState = customState || state;
+    setAssistantScan(assistantMusic !== undefined);
+    if (assistantMusic) {
+      if (playing) pausePlayback();
+      try { generationScan.current = playScan(); } catch { /* The visual scan can complete on its own. */ }
+    }
     setIsGenerating(true);
     setGenerationStep(0);
     let step = 0;
@@ -344,11 +366,17 @@ export default function MoodFlowMain() {
           catalogError = error instanceof Error ? error.message : 'Không tải được catalog DB.';
         }
         if (version !== generationVersion.current) return;
+        generationScan.current?.();
+        generationScan.current = null;
+        if (assistantMusic && tracks) {
+          const libraryById = new Map(libraryTracks.map(track => [track.id, track]));
+          tracks = tracks.map(track => libraryById.get(track.id) ?? track);
+        }
         const j = generateJourney({
           moodFrom: moodById(activeState.moodFrom),
           moodTo: moodById(activeState.moodTo),
           activity: activeState.activity, duration: activeState.duration, tracks, trackPool,
-          preferences: dnaPreferences, recentTrackIds,
+          preferences: dnaPreferences, recentTrackIds, assistantMusic,
         });
         if (!localPreview) {
           j.saveStatus = catalogError ? 'error' : 'saving';
@@ -378,7 +406,7 @@ export default function MoodFlowMain() {
           }
         }
         if (version === generationVersion.current) playJourney(activeJourney);
-      }, 500);
+      }, assistantMusic ? 950 : 500);
     }, 600);
   };
 
@@ -454,6 +482,7 @@ export default function MoodFlowMain() {
   };
 
   const applyFromAI = (parsed: AIParsedResult) => {
+    if (!isDurationMinutes(parsed.duration)) return;
     const next = {
       moodFrom: parsed.mood,
       moodTo: parsed.goal,
@@ -461,7 +490,7 @@ export default function MoodFlowMain() {
       duration: parsed.duration,
     };
     updateSelection(next);
-    triggerGenerateJourney(next);
+    triggerGenerateJourney(next, parsed.music);
   };
 
   // Switch page content
@@ -487,7 +516,6 @@ export default function MoodFlowMain() {
         return (
           <JourneyPage
             journey={journey}
-            state={state}
             readOnly={localPreview}
             onPlayTrack={handlePlayTrack}
             onJourneyChange={(next) => {
@@ -763,7 +791,7 @@ export default function MoodFlowMain() {
 
       {/* Generating 5-Step Animation Modal */}
       {isGenerating && (
-        <GeneratingModal stepIndex={generationStep} currentMood={currentMood} />
+        <GeneratingModal assistantScan={assistantScan} stepIndex={generationStep} currentMood={currentMood} />
       )}
       {!localPreview && (
         <SessionFeedbackModal
