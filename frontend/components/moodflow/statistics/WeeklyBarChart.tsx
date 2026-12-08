@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Platform } from 'react-native';
 import { COLORS } from '@/constants/moodflow';
 
 interface WeeklyBarChartProps {
-  data: Array<{ d: string; v: number }>;
+  data: { d: string; v: number }[];
 }
 
 export default function WeeklyBarChart({ data }: WeeklyBarChartProps) {

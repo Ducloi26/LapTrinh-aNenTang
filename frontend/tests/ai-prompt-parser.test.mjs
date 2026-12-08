@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parsePrompt, QUICK_PROMPTS } from '../services/ai-prompt-parser.ts';
+import support from './player/test-support.cjs';
+const { parsePrompt, QUICK_PROMPTS } = support.loadModule('services/ai-prompt-parser.ts');
 
 test('hai prompt nhanh dùng đúng danh mục và thời lượng mặc định', () => {
   const [deadline, breakup] = QUICK_PROMPTS.map(parsePrompt);

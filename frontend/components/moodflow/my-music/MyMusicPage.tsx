@@ -27,7 +27,7 @@ const TABS = [
 
 interface MyMusicPageProps {
   onPlayTrack?: (t: Track) => void;
-  onSelectJourney?: (j: any) => void;
+  onSelectJourney?: (j: import('@/services/journey-generator').Journey) => void;
   onGoToHome?: () => void;
 }
 
@@ -113,15 +113,6 @@ export default function MyMusicPage({
     }
   };
 
-<<<<<<< HEAD
-  // Mẫu bài hát dự phòng nếu chưa có bài like
-  const fallbackLikedTracks: Track[] = [
-    TRACK_POOL.acknowledge?.[0],
-    TRACK_POOL.transition?.[0],
-    TRACK_POOL.elevate?.[0],
-    TRACK_POOL.transcendence?.[0],
-  ].filter(Boolean) as Track[];
-=======
   // Xử lý phát toàn bộ hành trình đã lưu
   const handlePlayJourney = (savedJourney: SavedJourney) => {
     try {
@@ -148,7 +139,6 @@ export default function MyMusicPage({
       setSavingTitle(false);
     }
   };
->>>>>>> ducloi
 
   const handleClearHistory = async () => {
     if (clearingHistory) return;
@@ -290,7 +280,7 @@ export default function MyMusicPage({
                     {/* Hành động */}
                     <View style={styles.journeyActions}>
                       <Pressable
-                        onPress={() => onSelectJourney?.(j)}
+                        onPress={() => handlePlayJourney(j)}
                         style={styles.playJourneyBtn}
                       >
                         <LinearGradient

@@ -103,3 +103,14 @@ test('new mood and activity IDs select the appropriate binaural layer', () => {
   assert.equal(presetForMoodActivity('deep_focus', 'meditation'), 'meditation');
   assert.equal(presetForMoodActivity('deep_focus', 'sleep'), 'sleep');
 });
+
+
+test('assistant without explicit tempo or vocals retains customized DNA preferences', () => {
+  const base = { moodFrom: constants.MOODS[0], moodTo: constants.MOODS[1], activity: 'deep_work', duration: 30,
+    trackPool: { all: [{ id: 'vocal', energy: 45, vocal: true }, { id: 'instrumental', energy: 45, vocal: false }] },
+    assistantMusic: { instrumental: false }, random: () => 0.5 };
+  const instrumental = generateJourney({ ...base, preferences: { energyOffset: 0, tempoOffset: 0, vocalPreference: 0 } });
+  const vocal = generateJourney({ ...base, preferences: { energyOffset: 0, tempoOffset: 0, vocalPreference: 100 } });
+  assert.equal(instrumental.stages[0].tracks[0].id, 'instrumental');
+  assert.equal(vocal.stages[0].tracks[0].id, 'vocal');
+});

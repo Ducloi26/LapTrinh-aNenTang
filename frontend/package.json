@@ -9,7 +9,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "lint": "expo lint",
-    "test": "node --test tests/player/*.test.cjs",
+    "test": "node --test tests/player/*.test.cjs tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
     "generate:binaural": "node scripts/generate-binaural.cjs"
   },

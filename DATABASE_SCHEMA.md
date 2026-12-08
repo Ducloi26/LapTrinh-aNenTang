@@ -423,3 +423,19 @@ CREATE TABLE community_interactions (
     UNIQUE (user_id, journey_id, interaction_type)
 );
 ```
+
+## 4. Verified schema used by Discover and My Music
+
+The live Supabase schema was checked using zero-row column and relationship
+queries. The app uses `journeys.mood_from`, `mood_to`, `activity`,
+`duration_min`, and `deleted_at`; `tracks.duration_sec` and `artist_id`;
+`journey_tracks.stage_key`, `position`, and `journey_id`;
+`listening_history.listened_sec`; and `user_favorites` without a
+`favorite_type` column. The SQL above describes a proposed schema and does not
+match every deployed column name.
+
+Run [`backend/supabase/analytics_functions.sql`](./backend/supabase/analytics_functions.sql)
+once in the Supabase SQL Editor before using the features. It creates
+read-only aggregate functions for public journey plays and the signed-in
+user's listening summary, and applies owner-scoped RLS policies. It does not
+insert demo journeys, tracks, favorites, or listening history.

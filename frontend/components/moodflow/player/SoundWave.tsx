@@ -54,7 +54,7 @@ export default function SoundWave({ playing, color = '#67E8F9' }: SoundWaveProps
       l3.stop();
       l4.stop();
     };
-  }, [playing]);
+  }, [playing, anim1, anim2, anim3, anim4]);
 
   return (
     <View style={styles.container}>
