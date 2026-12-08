@@ -28,15 +28,25 @@ function parseDuration(text: string): DurationMinutes {
   DURATIONS[0].id);
 }
 
-export function parsePrompt(text: unknown): AIParsedResult {
-  const t = typeof text === 'string'
+function normalizePrompt(text: unknown): string {
+  return typeof text === 'string'
     ? limitPrompt(limitPrompt(text).normalize('NFC')).trim().toLowerCase().replace(/\s+/g, ' ')
     : '';
+}
+
+export function parseMusicRequest(text: string, currentMood: MoodId): AIParsedResult | null {
+  const normalized = normalizePrompt(text).normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+  const context = /\b(nhac|bai hat|bai nao|playlist|journey|hanh trinh|nghe|met|cang thang|ap luc|that tinh|chia tay|tan vo|buon|vui|chill|sang tao|tap trung|hoc|lam viec|thu gian|lang man|dem khuya|ngu|thien|meditation|chay|gym|the duc|tap luyen|nang luong)\b/;
+  return context.test(normalized) ? parsePrompt(text, currentMood) : null;
+}
+
+export function parsePrompt(text: unknown, defaultMood: MoodId = 'heartbreak_healing'): AIParsedResult {
+  const t = normalizePrompt(text);
   const matches = (...words: string[]) => words.some((word) => t.includes(word));
 
-  let mood: MoodId = 'heartbreak_healing';
-  if (matches('mệt', 'căng thẳng', 'áp lực', 'chill', 'nghỉ')) mood = 'calm_unwind';
-  else if (matches('chia tay', 'tan vỡ')) mood = 'heartbreak_healing';
+  let mood: MoodId = defaultMood;
+  if (matches('thất tình', 'that tinh', 'chia tay', 'tan vỡ', 'tan vo')) mood = 'heartbreak_healing';
+  else if (matches('mệt', 'căng thẳng', 'áp lực', 'chill', 'nghỉ')) mood = 'calm_unwind';
   else if (matches('buồn')) mood = 'melancholy_chill';
   else if (matches('vui')) mood = 'euphoric_bliss';
   else if (matches('hào hứng', 'phấn khích')) mood = 'energy_boost';
@@ -46,12 +56,12 @@ export function parsePrompt(text: unknown): AIParsedResult {
 
   let activity: ActivityId = 'deep_work';
   if (matches('thiền', 'meditation')) activity = 'meditation';
-  else if (matches('ngủ', 'giấc ngủ')) activity = 'sleep';
+  else if (matches('ngủ', 'de ngu', 'di ngu', 'giac ngu')) activity = 'sleep';
   else if (matches('chạy', 'gym', 'thể dục', 'tập luyện')) activity = 'workout';
 
   let goal: MoodId = 'deep_focus';
   if (matches('tập trung')) goal = 'deep_focus';
-  else if (matches('bình tĩnh', 'thư giãn', 'ngủ')) goal = 'calm_unwind';
+  else if (activity === 'sleep' || matches('bình tĩnh', 'thư giãn')) goal = 'calm_unwind';
   else if (matches('năng lượng')) goal = 'energy_boost';
   else if (matches('lãng mạn', 'yêu')) goal = 'night_serenade';
 

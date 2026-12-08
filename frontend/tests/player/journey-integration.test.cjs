@@ -9,6 +9,23 @@ const { generateJourney } = loadModule('services/journey-generator.ts', {
 const { normalizeSavedJourney } = loadModule('services/journey-library.ts');
 const { mapTrackCatalog } = loadModule('services/track-catalog.ts', { '../lib/supabase': {} });
 const { presetForMoodActivity } = loadModule('services/audio-presets.ts');
+const { parseMusicRequest } = loadModule('services/ai-prompt-parser.ts', { '@/constants/moodflow': constants });
+const { musicReplyText, recommendMusic } = loadModule('services/ai-music-reply.ts', { '@/constants/moodflow': constants });
+
+test('the assistant answers a sleep and heartbreak request with playable quiet tracks from the library', () => {
+  const request = parseMusicRequest('Nhạc gì hay để ngủ dành cho người thất tình?', 'deep_focus');
+  assert.equal(request.activity, 'sleep');
+  assert.equal(request.mood, 'heartbreak_healing');
+  assert.equal(request.goal, 'calm_unwind');
+  assert.match(musicReplyText(request), /chuyện tình cảm.*piano/);
+
+  const quiet = { id: 'quiet', title: 'Piano', genre: 'Classical', bpm: 55, energy: 20, audioUrl: 'https://audio.test/piano.mp3' };
+  const loud = { id: 'loud', title: 'Remix', genre: 'EDM', bpm: 140, energy: 80, audioUrl: 'https://audio.test/remix.mp3' };
+  const placeholder = { ...quiet, id: 'demo', audioUrl: 'https://example.com/demo.mp3' };
+  assert.deepEqual(Array.from(recommendMusic(request, [placeholder, loud, quiet, quiet]), track => track.id), ['quiet']);
+  assert.equal(recommendMusic(request, []).length, 0);
+  assert.equal(parseMusicRequest('Hôm nay là thứ mấy?', 'deep_focus'), null);
+});
 
 test('journeys prefer unheard tracks, deduplicate overlapping pools, and vary ties', () => {
   const tracks=Array.from({length:8},(_,i)=>({id:`id-${i}`,title:`Song ${i}`,artist:'Artist',audioUrl:`https://audio.test/${i}`,energy:50}));

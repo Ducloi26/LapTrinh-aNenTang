@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,11 +11,13 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
-  COLORS, Mood, moodById, ACTIVITIES, isMoodId, isActivityId, isDurationMinutes,
+  COLORS, Mood, Track, moodById, ACTIVITIES, isMoodId, isActivityId, isDurationMinutes,
 } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
-import { parsePrompt, AIParsedResult } from '@/services/ai-prompt-parser';
+import { parseMusicRequest, AIParsedResult } from '@/services/ai-prompt-parser';
+import { musicReplyText, recommendMusic } from '@/services/ai-music-reply';
 import { fmtMin } from '@/services/journey-generator';
+import { selectionKey } from '@/services/track-selection';
 
 interface AIAssistantModalProps {
   open: boolean;
@@ -23,6 +25,9 @@ interface AIAssistantModalProps {
   setOpen: (o: boolean) => void;
   applyFromAI: (parsed: AIParsedResult) => void;
   currentMood: Mood;
+  libraryTracks: Track[];
+  catalogLoading: boolean;
+  onPlayTrack: (track: Track) => void;
 }
 
 export default function AIAssistantModal({
@@ -31,19 +36,23 @@ export default function AIAssistantModal({
   setOpen,
   applyFromAI,
   currentMood,
+  libraryTracks,
+  catalogLoading,
+  onPlayTrack,
 }: AIAssistantModalProps) {
   const { height } = useWindowDimensions();
   const [input, setInput] = useState('');
-  const [parsed, setParsed] = useState<AIParsedResult | null>(null);
+  const [parsed, setParsed] = useState<AIParsedResult | null>();
   const [error, setError] = useState('');
+  const recommendations = useMemo(() => parsed ? recommendMusic(parsed, libraryTracks) : [], [parsed, libraryTracks]);
 
   const handleSend = () => {
     if (!input.trim()) return;
     setError('');
     try {
-      setParsed(parsePrompt(input));
+      setParsed(parseMusicRequest(input, currentMood.id));
     } catch {
-      setParsed(null);
+      setParsed(undefined);
       setError('Không thể xử lý lựa chọn. Vui lòng thử lại.');
     }
   };
@@ -91,12 +100,30 @@ export default function AIAssistantModal({
       <ScrollView style={styles.popoverBody} contentContainerStyle={styles.bodyContent}
         keyboardShouldPersistTaps="handled">
         {!parsed ? (
-          <Text style={styles.hintText}>
-            Mô tả trạng thái của bạn, MoodFlow AI sẽ tự động gợi ý một Music
-            Journey phù hợp.
+          <Text style={styles.hintText} accessibilityLiveRegion="polite">
+            {parsed === null
+              ? 'Mình có thể gợi ý nhạc theo tâm trạng và hoạt động. Bạn muốn nghe nhạc để thư giãn, dễ ngủ hay tập trung?'
+              : 'Hỏi về nhạc hoặc kể mình nghe bạn đang cảm thấy thế nào.'}
           </Text>
         ) : (
           <View style={styles.resultList}>
+            <Text style={styles.replyText} accessibilityLiveRegion="polite">{musicReplyText(parsed)}</Text>
+            {recommendations.length ? (
+              <View style={styles.recommendations}>
+                {recommendations.map(track => (
+                  <Pressable key={selectionKey(track)} onPress={() => onPlayTrack(track)} accessibilityRole="button"
+                    accessibilityLabel={`Phát ${track.title} của ${track.artist}`} style={styles.trackButton}>
+                    <Icon name="play" size={15} color={COLORS.ok} />
+                    <View style={styles.trackInfo}>
+                      <Text style={styles.trackTitle}>{track.title}</Text>
+                      <Text style={styles.trackArtist}>{track.artist}</Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            ) : (
+              <Text style={styles.hintText}>{catalogLoading ? 'Đang tải bài hát từ kho nhạc…' : 'Kho nhạc hiện chưa có bài phù hợp để phát.'}</Text>
+            )}
             <View style={styles.resultRow}>
               <Text style={styles.resultLabel}>Mood hiện tại</Text>
               <Text style={styles.resultVal}>
@@ -129,7 +156,7 @@ export default function AIAssistantModal({
                 }
                 applyFromAI(parsed);
                 setOpen(false);
-                setParsed(null);
+                setParsed(undefined);
                 setInput('');
                 setError('');
               }}
@@ -258,6 +285,20 @@ const styles = StyleSheet.create({
   resultList: {
     gap: 8,
   },
+  replyText: { color: COLORS.text, fontSize: 14, lineHeight: 21 },
+  recommendations: { gap: 6, marginVertical: 4 },
+  trackButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: COLORS.surface2,
+  },
+  trackInfo: { flex: 1, minWidth: 0 },
+  trackTitle: { color: COLORS.text, fontSize: 13, fontWeight: '600' },
+  trackArtist: { color: COLORS.muted, fontSize: 12 },
   resultRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

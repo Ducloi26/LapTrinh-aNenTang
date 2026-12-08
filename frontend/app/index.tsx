@@ -724,6 +724,9 @@ export default function MoodFlowMain() {
           setOpen={setAiOpen}
           applyFromAI={applyFromAI}
           currentMood={currentMood}
+          libraryTracks={libraryTracks}
+          catalogLoading={catalogLoading}
+          onPlayTrack={selectTrack}
         />
       </View>
 
