@@ -11,7 +11,7 @@ import { COLORS, GradientColors } from '@/constants/moodflow';
 import { validateRegister } from '@/utils/validation';
 import Field from '@/components/moodflow/Field';
 import PasswordStrength from '@/components/moodflow/PasswordStrength';
-import { saveSession } from '@/services/api-client';
+import { request, saveSession, type CurrentUser } from '@/services/api-client';
 
 interface Props {
   moodColors: GradientColors;
@@ -39,25 +39,15 @@ export default function RegisterForm({ moodColors, onSwitchToLogin, onRegisterSu
     setAuthError(null);
 
     try {
-      // 1. Gửi yêu cầu qua Backend Express API server (Port 5000)
-      const res = await fetch('http://localhost:5000/api/auth/register', {
+      const data = await request<{ token: string; user: CurrentUser }>('/auth/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password, name }),
-      });
-      const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        setAuthError(data.error || 'Đăng ký không thành công.');
-        return;
-      }
-
-      // 2. Lưu JWT Token và hồ sơ người dùng cục bộ
+      }, false, 90000);
       await saveSession(data.token, data.user);
 
       onRegisterSuccess(data.user?.displayName || name);
-    } catch (err: any) {
-      setAuthError(err.message || 'Không thể kết nối đến máy chủ Backend.');
+    } catch (err) {
+      setAuthError(err instanceof Error && err.message ? err.message : 'Không thể kết nối đến máy chủ Backend.');
     } finally {
       setLoading(false);
     }
