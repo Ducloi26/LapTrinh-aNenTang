@@ -5,7 +5,11 @@
   "main": "index.js",
   "scripts": {
     "dev": "nodemon index.js",
-    "start": "node index.js"
+    "start": "node index.js",
+    "setup:audio-analysis": "node modules/music/audio-analysis/setup.cjs",
+    "test:music": "node --test modules/music/audius-search-route.test.cjs modules/music/audius-import-route.test.cjs modules/music/listening-history-route.test.cjs modules/music/audio-analysis-service.test.cjs",
+    "test:music:db": "node --test modules/music/audio-analysis-db.test.cjs modules/music/listening-history-db.test.cjs modules/music/listening-history-context.test.cjs",
+    "import:music": "node import-video-music.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",

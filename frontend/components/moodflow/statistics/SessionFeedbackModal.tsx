@@ -10,33 +10,37 @@ import {
   ScrollView,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, MOODS, moodById } from '@/constants/moodflow';
+import { COLORS, MOODS, MoodId, moodById } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
+import { request } from '@/services/api-client';
+import { fmtMin } from '@/services/journey-generator';
+import { FeedbackSession, removePendingFeedback } from '@/services/session-feedback';
 
 interface SessionFeedbackModalProps {
-  visible: boolean;
+  session: FeedbackSession;
   onClose: () => void;
   onFeedbackSubmitted?: () => void;
-  userId?: string;
-  journey?: any;
 }
 
 export default function SessionFeedbackModal({
-  visible,
+  session,
   onClose,
   onFeedbackSubmitted,
-  userId = 'guest',
-  journey,
 }: SessionFeedbackModalProps) {
-  const [selectedMoodAfter, setSelectedMoodAfter] = useState<string>('calm_unwind');
-  const [rating, setRating] = useState<number>(5);
+  const [selectedMoodAfter, setSelectedMoodAfter] = useState<MoodId | null>(null);
+  const [rating, setRating] = useState(0);
   const [feedbackNote, setFeedbackNote] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const moodBefore = journey?.mood_from || 'anxious';
-  const beforeMoodObj = moodById(moodBefore);
+  const { journey, listenedSeconds } = session;
+  const beforeMoodObj = journey && moodById(journey.moodBefore);
+  const scope = React.useRef<AbortController | null>(null);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    scope.current = controller;
+    return () => controller.abort();
+  }, []);
 
   const ratingDescriptions: { [key: number]: string } = {
     1: 'Chưa thấy chuyển biến rõ rệt',
@@ -47,80 +51,72 @@ export default function SessionFeedbackModal({
   };
 
   const handleSubmit = async () => {
+    const signal = scope.current?.signal;
+    if (!signal || signal.aborted || submitting || !selectedMoodAfter || !rating) return;
     try {
       setSubmitting(true);
       setErrorMsg(null);
 
-      const res = await fetch('http://localhost:5000/api/feedback', {
+      await request('/feedback', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        signal,
         body: JSON.stringify({
-          userId,
-          journeyId: journey?.id || null,
-          journeyTitle: journey?.title || 'Hành trình trị liệu cá nhân',
-          moodBefore: moodBefore,
+          expectedUserId: session.userId,
+          sessionId: session.id,
+          startedAt: session.startedAt,
+          journeyId: journey?.id ?? null,
+          journeyTitle: (journey?.title || 'Phiên nghe nhạc').slice(0, 200),
+          moodBefore: journey?.moodBefore ?? null,
           moodAfter: selectedMoodAfter,
           rating,
           feedbackNote: feedbackNote.trim(),
-          durationMinutes: journey?.duration_minutes || 30,
+          listenedSeconds,
         }),
       });
 
-      const data = await res.json();
-      if (data.success) {
-        setSuccessMsg('✨ Đã lưu đánh giá thành công! Số liệu thống kê đã được cập nhật.');
-        setTimeout(() => {
-          setSuccessMsg(null);
-          setFeedbackNote('');
-          if (onFeedbackSubmitted) onFeedbackSubmitted();
-          onClose();
-        }, 1200);
-      } else {
-        setErrorMsg(data.error || 'Có lỗi xảy ra khi lưu đánh giá.');
-      }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Không thể kết nối đến máy chủ.');
+      await removePendingFeedback(session).catch(() => {});
+      if (signal.aborted) return;
+      onFeedbackSubmitted?.();
+      onClose();
+    } catch (err) {
+      if (!signal.aborted) setErrorMsg(err instanceof Error ? err.message : 'Không thể kết nối đến máy chủ.');
     } finally {
-      setSubmitting(false);
+      if (!signal.aborted) setSubmitting(false);
     }
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.modalCard}>
           {/* Header */}
           <View style={styles.headerRow}>
             <View style={styles.headerTitleWrap}>
               <Text style={styles.headerIcon}>🧘</Text>
-              <View>
-                <Text style={styles.headerTitle}>Đánh giá Phiên Trị liệu</Text>
+              <View style={styles.headerCopy}>
+                <Text style={styles.headerTitle}>Đánh giá phiên nghe</Text>
                 <Text style={styles.headerSubtitle}>
-                  Khảo sát cảm xúc giúp tối ưu hóa thuật toán âm nhạc cho bạn
+                  Chọn tâm trạng sau khi nghe và số sao đánh giá.
                 </Text>
               </View>
             </View>
 
-            <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={10}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Đóng khảo sát" onPress={onClose} style={styles.closeBtn} hitSlop={10}>
               <Icon name="close" size={16} color={COLORS.muted} />
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 520 }}>
+          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
             {/* Journey Meta Badge */}
-            {journey && (
-              <View style={styles.journeyBadge}>
-                <Text style={styles.journeyBadgeTitle}>🎵 {journey.title || 'Hành trình vừa nghe'}</Text>
-                <Text style={styles.journeyBadgeSub}>
-                  Thời lượng: {journey.duration_minutes || 30} phút · Nhịp trống: {journey.avg_bpm || 75} BPM
+            <View style={styles.journeyBadge}>
+              <Text style={styles.journeyBadgeTitle}>🎵 {journey?.title || 'Phiên nghe nhạc'}</Text>
+              <Text style={styles.journeyBadgeSub}>Đã nghe {fmtMin(listenedSeconds / 60)}</Text>
+              {beforeMoodObj && (
+                <Text style={styles.moodBeforeTag}>
+                  Tâm trạng trước khi nghe: {beforeMoodObj.emoji} {beforeMoodObj.label}
                 </Text>
-                {beforeMoodObj && (
-                  <Text style={styles.moodBeforeTag}>
-                    Tâm trạng trước khi nghe: {beforeMoodObj.emoji} {beforeMoodObj.label}
-                  </Text>
-                )}
-              </View>
-            )}
+              )}
+            </View>
 
             {/* Step 1: Chọn tâm trạng sau khi nghe */}
             <Text style={styles.sectionLabel}>1. Tâm trạng của bạn sau khi nghe thế nào?</Text>
@@ -178,6 +174,7 @@ export default function SessionFeedbackModal({
               numberOfLines={3}
               value={feedbackNote}
               onChangeText={setFeedbackNote}
+              maxLength={5000}
               placeholder="Ví dụ: Giai đoạn 3 nâng đỡ tinh thần rất tốt, nhịp tim mình ổn định hơn..."
               placeholderTextColor={COLORS.faint}
             />
@@ -188,11 +185,6 @@ export default function SessionFeedbackModal({
               </View>
             )}
 
-            {successMsg && (
-              <View style={styles.successBox}>
-                <Text style={styles.successText}>{successMsg}</Text>
-              </View>
-            )}
           </ScrollView>
 
           {/* Footer Actions */}
@@ -203,8 +195,8 @@ export default function SessionFeedbackModal({
 
             <Pressable
               onPress={handleSubmit}
-              disabled={submitting}
-              style={styles.submitBtnWrap}
+              disabled={submitting || !selectedMoodAfter || !rating}
+              style={[styles.submitBtnWrap, (!selectedMoodAfter || !rating) && { opacity: 0.5 }]}
             >
               <LinearGradient
                 colors={['#22D3EE', '#8B5CF6']}
@@ -240,6 +232,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 580,
+    maxHeight: '100%',
     backgroundColor: COLORS.surface,
     borderRadius: 24,
     borderWidth: 1,
@@ -254,6 +247,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: 8,
     marginBottom: 16,
     paddingBottom: 14,
     borderBottomWidth: 1,
@@ -264,6 +258,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     flex: 1,
+    minWidth: 0,
+  },
+  headerCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  body: {
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 0,
+    maxHeight: 520,
   },
   headerIcon: {
     fontSize: 28,
@@ -398,21 +403,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  successBox: {
-    padding: 10,
-    borderRadius: 8,
-    backgroundColor: 'rgba(34, 211, 238, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(34, 211, 238, 0.3)',
-    marginBottom: 12,
-  },
-  successText: {
-    color: '#22D3EE',
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
   footerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
     alignItems: 'center',
     gap: 12,

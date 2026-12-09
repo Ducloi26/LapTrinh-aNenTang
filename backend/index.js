@@ -7,38 +7,57 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { createClient } = require('@supabase/supabase-js');
 
-// 1. Tải cấu hình từ file .env (kiểm tra thư mục hiện tại hoặc thư mục cha)
+const { parse } = require('dotenv');
+const { createServerAuth } = require('./server-auth');
 const localEnv = path.resolve(__dirname, '.env');
 const rootEnv = path.resolve(__dirname, '../.env');
-const envPath = fs.existsSync(localEnv) ? localEnv : rootEnv;
-let supabaseUrl = '';
-let supabaseAnonKey = '';
-
-if (fs.existsSync(envPath)) {
-  const envContent = fs.readFileSync(envPath, 'utf8');
-  envContent.split('\n').forEach(line => {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('EXPO_PUBLIC_SUPABASE_URL=')) {
-      supabaseUrl = trimmed.split('=')[1].trim();
-    }
-    if (trimmed.startsWith('EXPO_PUBLIC_SUPABASE_ANON_KEY=')) {
-      supabaseAnonKey = trimmed.split('=')[1].trim();
-    }
-  });
-}
-
-// 2. Khởi tạo Supabase client (dùng để lưu trữ CSDL)
-const supabase = (supabaseUrl && supabaseAnonKey) 
-  ? createClient(supabaseUrl, supabaseAnonKey) 
-  : null;
+const readEnv = (file) => fs.existsSync(file) ? parse(fs.readFileSync(file)) : {};
+const localConfig = readEnv(localEnv);
+const config = { ...readEnv(rootEnv), ...localConfig, ...process.env };
+const supabaseUrl = config.SUPABASE_URL || config.EXPO_PUBLIC_SUPABASE_URL || '';
+const supabaseAnonKey = config.SUPABASE_ANON_KEY || config.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
+const serverKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
+  || localConfig.SUPABASE_SECRET_KEY || localConfig.SUPABASE_SERVICE_ROLE_KEY || '';
+const JWT_SECRET = process.env.JWT_SECRET || localConfig.JWT_SECRET || '';
+const clientOptions = { auth: { persistSession: false, autoRefreshToken: false } };
+const supabase = supabaseUrl && supabaseAnonKey
+  ? createClient(supabaseUrl, supabaseAnonKey, clientOptions) : null;
+const serverDatabase = supabaseUrl && serverKey
+  ? createClient(supabaseUrl, serverKey, clientOptions) : null;
+const serverAuth = createServerAuth({ database: serverDatabase, jwtSecret: JWT_SECRET,
+  verifyJWT: (token, secret) => jwt.verify(token, secret, { algorithms: ['HS256'] }),
+});
 
 const app = express();
+const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+const MOOD_LABELS = {
+  deep_focus: 'Tập trung sâu',
+  calm_unwind: 'Thư giãn & Bình yên',
+  energy_boost: 'Bùng nổ năng lượng',
+  heartbreak_healing: 'Chữa lành & Vỗ về',
+  creative_spark: 'Khơi nguồn sáng tạo',
+  melancholy_chill: 'Lắng đọng & Trầm tư',
+  euphoric_bliss: 'Hân hoan phấn chấn',
+  night_serenade: 'Giai điệu đêm khuya',
+};
+const isMoodId = (value) => typeof value === 'string' && Object.hasOwn(MOOD_LABELS, value);
 const PORT = process.env.PORT || 5000;
-const JWT_SECRET = process.env.JWT_SECRET || 'moodflow_jwt_secret_token_key_2026';
 
 // 3. Middlewares
 app.use(cors());
 app.use(express.json());
+app.use('/api/auth', serverAuth.middleware);
+app.use('/api', (req, res, next) => {
+  if (!['/health', '/moods', '/activities', '/tracks'].includes(req.path)) res.set('Cache-Control', 'private, no-store');
+  next();
+});
+app.use(['/api/profiles', '/api/tracks/like', '/api/tracks/liked', '/api/feedback', '/api/library', '/api/music-dna', '/api/listening-history'], async (req, res, next) => {
+  try {
+    req.actor = await serverAuth.authenticate(/^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1]);
+    next();
+  } catch (error) { serverAuth.respondError(res, error, 'account_verify'); }
+});
+
 
 // Ghi log terminal đẹp mắt cho mỗi lượt gọi
 app.use((req, res, next) => {
@@ -46,7 +65,8 @@ app.use((req, res, next) => {
   res.on('finish', () => {
     const duration = Date.now() - start;
     const statusColor = res.statusCode >= 400 ? '❌' : '✅';
-    console.log(`${statusColor} [${new Date().toLocaleTimeString('vi-VN')}] ${req.method} ${req.originalUrl} - ${res.statusCode} (${duration}ms)`);
+    const route = req.originalUrl.startsWith('/api/ai/') ? req.originalUrl.split('?')[0] : req.originalUrl;
+    console.log(`${statusColor} [${new Date().toLocaleTimeString('vi-VN')}] ${req.method} ${route} - ${res.statusCode} (${duration}ms)`);
   });
   next();
 });
@@ -60,10 +80,6 @@ const dataDir = path.resolve(__dirname, 'data');
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 const usersFile = path.resolve(dataDir, 'users.json');
 if (!fs.existsSync(usersFile)) fs.writeFileSync(usersFile, '[]', 'utf8');
-const journeysFile = path.resolve(dataDir, 'journeys.json');
-if (!fs.existsSync(journeysFile)) fs.writeFileSync(journeysFile, '[]', 'utf8');
-const likedTracksFile = path.resolve(dataDir, 'liked_tracks.json');
-if (!fs.existsSync(likedTracksFile)) fs.writeFileSync(likedTracksFile, '[]', 'utf8');
 const communityFile = path.resolve(dataDir, 'community_posts.json');
 if (!fs.existsSync(communityFile)) fs.writeFileSync(communityFile, '[]', 'utf8');
 const evaluationsFile = path.resolve(dataDir, 'session_evaluations.json');
@@ -83,158 +99,32 @@ function saveLocalUsers(users) {
   } catch (e) {}
 }
 
-function getLocalJourneys() {
-  try {
-    return JSON.parse(fs.readFileSync(journeysFile, 'utf8'));
-  } catch (e) {
-    return [];
-  }
-}
-
-function saveLocalJourneys(journeys) {
-  try {
-    fs.writeFileSync(journeysFile, JSON.stringify(journeys, null, 2), 'utf8');
-  } catch (e) {}
-}
-
-function getLocalLikedTracks() {
-  try {
-    return JSON.parse(fs.readFileSync(likedTracksFile, 'utf8'));
-  } catch (e) {
-    return [];
-  }
-}
-
-function saveLocalLikedTracks(tracks) {
-  try {
-    fs.writeFileSync(likedTracksFile, JSON.stringify(tracks, null, 2), 'utf8');
-  } catch (e) {}
-}
-
 function getLocalCommunityPosts() {
-  try {
-    return JSON.parse(fs.readFileSync(communityFile, 'utf8'));
-  } catch (e) {
-    return [];
-  }
+  const posts = JSON.parse(fs.readFileSync(communityFile, 'utf8'));
+  if (!Array.isArray(posts)) throw new Error('Community storage is invalid');
+  return posts;
 }
 
 function saveLocalCommunityPosts(posts) {
-  try {
-    fs.writeFileSync(communityFile, JSON.stringify(posts, null, 2), 'utf8');
-  } catch (e) {}
+  const temporary = communityFile + '.tmp';
+  fs.writeFileSync(temporary, JSON.stringify(posts, null, 2), 'utf8');
+  fs.renameSync(temporary, communityFile);
 }
 
 function getLocalEvaluations() {
-  try {
-    return JSON.parse(fs.readFileSync(evaluationsFile, 'utf8'));
-  } catch (e) {
-    return [];
-  }
+  const evaluations = JSON.parse(fs.readFileSync(evaluationsFile, 'utf8'));
+  if (!Array.isArray(evaluations)) throw new Error('Evaluation storage is invalid');
+  return evaluations;
 }
 
 function saveLocalEvaluations(evals) {
-  try {
-    fs.writeFileSync(evaluationsFile, JSON.stringify(evals, null, 2), 'utf8');
-  } catch (e) {}
+  const temporary = evaluationsFile + '.tmp';
+  fs.writeFileSync(temporary, JSON.stringify(evals, null, 2), 'utf8');
+  fs.renameSync(temporary, evaluationsFile);
 }
 
-async function findUserByEmail(email) {
-  const normEmail = email.toLowerCase().trim();
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('app_users')
-        .select('*')
-        .eq('email', normEmail)
-        .maybeSingle();
-      if (!error && data) return data;
-    } catch (e) {}
-  }
-  const locals = getLocalUsers();
-  return locals.find(u => u.email.toLowerCase() === normEmail) || null;
-}
-
-async function createUser({ email, passwordHash, displayName, role = 'user' }) {
-  const normEmail = email.toLowerCase().trim();
-  const newUser = {
-    id: crypto.randomUUID(),
-    email: normEmail,
-    password_hash: passwordHash,
-    display_name: displayName || 'Người nghe',
-    role: role === 'admin' ? 'admin' : 'user',
-    created_at: new Date().toISOString(),
-  };
-
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('app_users')
-        .insert({
-          id: newUser.id,
-          email: newUser.email,
-          password_hash: newUser.password_hash,
-          display_name: newUser.display_name,
-          role: newUser.role,
-        })
-        .select()
-        .single();
-      if (!error && data) return data;
-    } catch (e) {}
-  }
-
-  // Lưu file dự phòng
-  const locals = getLocalUsers();
-  locals.push(newUser);
-  saveLocalUsers(locals);
-  return newUser;
-}
-
-/**
- * Tự động khởi tạo tài khoản Quản trị viên (Admin) và Người dùng (User) mẫu
- */
-async function initDefaultAccounts() {
-  try {
-    const adminEmail = 'admin@moodflow.com';
-    const existingAdmin = await findUserByEmail(adminEmail);
-    if (!existingAdmin) {
-      const salt = await bcrypt.genSalt(10);
-      const hash = await bcrypt.hash('Admin@123456', salt);
-      await createUser({
-        email: adminEmail,
-        passwordHash: hash,
-        displayName: 'Quản trị viên MoodFlow',
-        role: 'admin',
-      });
-      console.log('👑 [SEED] Đã khởi tạo tài khoản Quản trị viên: admin@moodflow.com / Admin@123456');
-    }
-
-    const demoUserEmail = 'ducloi@moodflow.com';
-    const existingUser = await findUserByEmail(demoUserEmail);
-    if (!existingUser) {
-      const salt = await bcrypt.genSalt(10);
-      const hash = await bcrypt.hash('User@123456', salt);
-      await createUser({
-        email: demoUserEmail,
-        passwordHash: hash,
-        displayName: 'Đức Lợi',
-        role: 'user',
-      });
-      console.log('👤 [SEED] Đã khởi tạo tài khoản Người dùng mẫu: ducloi@moodflow.com / User@123456');
-    }
-  } catch (err) {
-    console.error('Lỗi khởi tạo tài khoản mặc định:', err.message);
-  }
-}
-
-// ==========================================
-// 5. CÁC API ENDPOINTS
-// ==========================================
-
-/**
- * [GET] /api/health
- * Kiểm tra trạng thái máy chủ
- */
+const findUserByEmail = serverAuth.findUserByEmail;
+const createUser = serverAuth.createUser;
 app.get('/api/health', async (req, res) => {
   let dbStatus = 'Chưa kết nối';
 
@@ -271,15 +161,17 @@ app.get('/api/health', async (req, res) => {
  * Backend tự mã hóa mật khẩu bằng BCRYPT và tự cấp JWT TOKEN
  */
 app.post('/api/auth/register', async (req, res) => {
-  const { email, password, name } = req.body;
+  const { email, password, name } = req.body || {};
 
-  if (!email || !password) {
+  if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password
+    || (name !== undefined && typeof name !== 'string')) {
     return res.status(400).json({
       success: false,
       error: 'Vui lòng cung cấp đầy đủ email và mật khẩu!'
     });
   }
 
+  let operation = 'account_lookup';
   try {
     // 1. Kiểm tra tài khoản đã tồn tại hay chưa
     const existing = await findUserByEmail(email);
@@ -296,6 +188,7 @@ app.post('/api/auth/register', async (req, res) => {
 
     // 3. Lưu tài khoản vào CSDL (bảng app_users)
     // QUAN TRỌNG: Người ngoài đăng ký tài khoản tự do LUÔN LUÔN CHỈ LÀ USER THƯỜNG ('user')
+    operation = 'account_create';
     const user = await createUser({
       email,
       passwordHash,
@@ -304,6 +197,7 @@ app.post('/api/auth/register', async (req, res) => {
     });
 
     // 4. Backend tự tạo mã JWT Token (hạn dùng 7 ngày) kèm vai trò role
+    operation = 'jwt_sign';
     const token = jwt.sign(
       { id: user.id, email: user.email, name: user.display_name, role: user.role || 'user' },
       JWT_SECRET,
@@ -315,8 +209,6 @@ app.post('/api/auth/register', async (req, res) => {
     console.log(`📧 Email:        ${user.email}`);
     console.log(`🏷️ Tên:          ${user.display_name}`);
     console.log(`🎭 Vai trò:      ${user.role || 'user'}`);
-    console.log(`🔒 Mật khẩu băm: ${passwordHash.substring(0, 22)}... (Bcrypt)`);
-    console.log(`🎟️ JWT Token:    ${token.substring(0, 25)}... (7 ngày)`);
     console.log('==========================================================\n');
 
     res.json({
@@ -331,8 +223,7 @@ app.post('/api/auth/register', async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('❌ [LỖI ĐĂNG KÝ BACKEND]', err.message);
-    res.status(500).json({ success: false, error: err.message });
+    serverAuth.respondError(res, err, operation);
   }
 });
 
@@ -341,15 +232,16 @@ app.post('/api/auth/register', async (req, res) => {
  * Backend tự so khớp mật khẩu BCRYPT và cấp JWT TOKEN
  */
 app.post('/api/auth/login', async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password } = req.body || {};
 
-  if (!email || !password) {
+  if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
     return res.status(400).json({
       success: false,
       error: 'Vui lòng cung cấp email và mật khẩu!'
     });
   }
 
+  let operation = 'account_lookup';
   try {
     // 1. Tìm người dùng theo email
     const user = await findUserByEmail(email);
@@ -361,6 +253,12 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     // 2. So khớp mật khẩu với mã băm Bcrypt
+    operation = 'password_verify';
+    if (typeof user.password_hash !== 'string' || !/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(user.password_hash)) {
+      const error = new Error('Unsupported password hash');
+      error.code = 'ACCOUNT_PASSWORD_INVALID';
+      throw error;
+    }
     const isMatch = await bcrypt.compare(password, user.password_hash);
     if (!isMatch) {
       return res.status(400).json({
@@ -371,6 +269,7 @@ app.post('/api/auth/login', async (req, res) => {
 
     // 3. Backend tự cấp JWT Token kèm quyền role
     const userRole = user.role || 'user';
+    operation = 'jwt_sign';
     const token = jwt.sign(
       { id: user.id, email: user.email, name: user.display_name, role: userRole },
       JWT_SECRET,
@@ -391,7 +290,7 @@ app.post('/api/auth/login', async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    serverAuth.respondError(res, err, operation);
   }
 });
 
@@ -399,313 +298,57 @@ app.post('/api/auth/login', async (req, res) => {
  * [GET] /api/auth/me
  * Lấy thông tin tài khoản đăng nhập hiện tại qua JWT Token
  */
-app.get('/api/auth/me', (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ success: false, error: 'Chưa cung cấp Token đăng nhập.' });
-  }
-
-  const token = authHeader.split(' ')[1];
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    res.json({
-      success: true,
-      user: {
-        id: decoded.id,
-        email: decoded.email,
-        displayName: decoded.name,
-        role: decoded.role || 'user',
-      }
-    });
-  } catch (err) {
-    res.status(401).json({ success: false, error: 'Token không hợp lệ hoặc đã hết hạn.' });
-  }
-});
-
-/**
- * [GET] /api/profiles
- * Lấy danh sách hồ sơ người dùng đã đăng ký
- */
+const { createSettingsHandlers } = require('./settings-api');
+const settingsHandlers = createSettingsHandlers({ serverAuth, isMoodId });
+app.get('/api/auth/me', settingsHandlers.me);
+app.patch('/api/auth/me', settingsHandlers.rename);
+app.get('/api/settings', settingsHandlers.get);
+app.patch('/api/settings', settingsHandlers.patch);
 app.get('/api/profiles', async (req, res) => {
-  let list = [];
-  if (supabase) {
-    try {
-      const { data } = await supabase.from('app_users').select('id, email, display_name, created_at');
-      if (data && data.length > 0) list = data;
-    } catch (e) {}
-  }
-  if (list.length === 0) {
-    list = getLocalUsers().map(u => ({
-      id: u.id,
-      email: u.email,
-      display_name: u.display_name,
-      created_at: u.created_at
-    }));
-  }
-  res.json({ success: true, count: list.length, data: list });
+  const user = req.actor.user;
+  return res.json({ success: true, count: 1, data: [{ id: user.id, display_name: user.displayName }] });
 });
 
-/**
- * [POST] /api/journeys
- * Lưu hành trình âm nhạc 4 giai đoạn vào CSDL (gắn chặt với user_id của người dùng)
- */
-app.post('/api/journeys', async (req, res) => {
-  const { title, moodFrom, moodTo, activity, duration, stages, userId, userName } = req.body;
 
-  if (!stages || !Array.isArray(stages)) {
-    return res.status(400).json({ success: false, error: 'Dữ liệu hành trình không hợp lệ.' });
-  }
+const { createJourneyHandlers } = require('./journey-api');
+const journeyHandlers = createJourneyHandlers({
+  database: supabase,
+  verifyToken: serverAuth.verifyToken,
+  databaseForExpressUser: serverAuth.databaseForUser,
+  isMoodId,
+});
+app.post('/api/journeys', journeyHandlers.save);
+app.get('/api/journeys/my', journeyHandlers.list);
+app.delete('/api/journeys/:id', journeyHandlers.remove);
+app.patch('/api/journeys/:id/privacy', journeyHandlers.privacy);
+app.patch('/api/journeys/:id/title', journeyHandlers.rename);
+const { createMusicLibraryHandlers } = require('./music-library-api');
+const musicLibraryHandlers = createMusicLibraryHandlers({
+  databaseForUser: serverAuth.databaseForUser,
+});
+app.get('/api/library/summary', asyncRoute(musicLibraryHandlers.summary));
+app.get('/api/library/favorites', asyncRoute(musicLibraryHandlers.favorites));
+app.delete('/api/library/favorites/:trackId', asyncRoute(musicLibraryHandlers.removeFavorite));
+app.get('/api/library/history', asyncRoute(musicLibraryHandlers.history));
+app.delete('/api/library/history', asyncRoute(musicLibraryHandlers.clearHistory));
+app.post('/api/tracks/like', asyncRoute(musicLibraryHandlers.toggleFavorite));
+app.get('/api/tracks/liked', asyncRoute(musicLibraryHandlers.favorites));
 
-  // Trích xuất User ID từ JWT Token hoặc từ body
-  let effectiveUserId = userId || 'guest';
-  let effectiveUserName = userName || 'Người nghe';
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-      if (decoded?.id) effectiveUserId = decoded.id;
-      if (decoded?.name) effectiveUserName = decoded.name;
-    } catch (e) {}
-  }
-
-  // Tính BPM trung bình để phục vụ thuật toán đề xuất nhạc
-  let totalBpm = 0;
-  let countBpm = 0;
-  stages.forEach(stg => {
-    stg.tracks?.forEach(t => {
-      if (t.bpm) {
-        totalBpm += t.bpm;
-        countBpm++;
-      }
-    });
+app.get('/api/recommendations/dna', asyncRoute(async (req, res) => {
+  const result = await journeyHandlers.read(req, res);
+  if (!result) return;
+  const targetUserId = result.userId;
+  const allJourneys = result.journeys;
+  const userJourneys = allJourneys.filter((journey) => journey.user_id === targetUserId);
+  const userDatabase = await serverAuth.databaseForUser({ id: targetUserId });
+  const { data: favoriteRows, error: favoriteError } = await userDatabase.from('user_favorites')
+    .select('track_id,tracks(track_features(bpm))').eq('user_id', targetUserId);
+  if (favoriteError) throw favoriteError;
+  const userLiked = (favoriteRows || []).map((row) => {
+    const track = Array.isArray(row.tracks) ? row.tracks[0] : row.tracks;
+    const features = Array.isArray(track?.track_features) ? track.track_features[0] : track?.track_features;
+    return { bpm: features?.bpm };
   });
-  const avgBpm = countBpm > 0 ? Math.round(totalBpm / countBpm) : 80;
-
-  const newJourney = {
-    id: crypto.randomUUID(),
-    title: title || `${moodFrom?.label || 'Tâm trạng'} ➔ ${moodTo?.label || 'Mục tiêu'}`,
-    user_id: effectiveUserId,
-    user_name: effectiveUserName,
-    mood_from: moodFrom?.id || 'deep_focus',
-    mood_to: moodTo?.id || 'calm_unwind',
-    activity: activity || 'deep_work',
-    duration_minutes: duration || 30,
-    avg_bpm: avgBpm,
-    total_stages: stages.length,
-    stages: stages,
-    created_at: new Date().toISOString(),
-  };
-
-  // 1. Lưu vào CSDL Supabase (bảng journeys và journey_tracks)
-  if (supabase) {
-    try {
-      await supabase.from('journeys').insert({
-        id: newJourney.id,
-        user_id: effectiveUserId !== 'guest' ? effectiveUserId : null,
-        title: newJourney.title,
-        mood_from: newJourney.mood_from,
-        mood_to: newJourney.mood_to,
-        activity: newJourney.activity,
-        duration_minutes: newJourney.duration_minutes,
-        avg_bpm: newJourney.avg_bpm,
-      });
-
-      // Lưu chi tiết từng bài hát trong 4 giai đoạn vào bảng journey_tracks
-      const trackRows = [];
-      stages.forEach(stg => {
-        stg.tracks?.forEach((trk, idx) => {
-          trackRows.push({
-            journey_id: newJourney.id,
-            stage: stg.key,
-            position: idx + 1,
-            track_title: trk.title,
-            artist_name: trk.artist,
-            genre: trk.genre,
-            bpm: trk.bpm,
-            psychological_effect: trk.psychologicalEffect,
-            duration: trk.duration,
-            cover_url: trk.cover,
-          });
-        });
-      });
-      if (trackRows.length > 0) {
-        await supabase.from('journey_tracks').insert(trackRows);
-      }
-    } catch (e) {
-      console.log('ℹ️ [SUPABASE NOTICE] Chưa có bảng journeys/journey_tracks trên cloud, đã lưu dự phòng vào file JSON.');
-    }
-  }
-
-  // 2. Lưu vào kho dữ liệu máy chủ
-  const allJourneys = getLocalJourneys();
-  allJourneys.unshift(newJourney);
-  saveLocalJourneys(allJourneys);
-
-  console.log('\n==========================================================');
-  console.log('💾 [BACKEND CSDL] ĐÃ LƯU HÀNH TRÌNH 4 GIAI ĐOẠN VÀO CSDL!');
-  console.log(`👤 User ID:    ${effectiveUserId} (${effectiveUserName})`);
-  console.log(`🎵 Tiêu đề:    ${newJourney.title}`);
-  console.log(`⏱️ Thời lượng: ${newJourney.duration_minutes} phút | BPM TB: ${avgBpm}`);
-  console.log(`🎼 Cấu trúc:   4 giai đoạn khoa học (${stages.reduce((acc, s) => acc + (s.tracks?.length || 0), 0)} bài hát)`);
-  console.log('==========================================================\n');
-
-  res.json({
-    success: true,
-    message: 'Đã lưu hành trình âm nhạc thành công vào CSDL!',
-    journey: newJourney,
-  });
-});
-
-/**
- * [GET] /api/journeys/my
- * Lấy danh sách hành trình của người dùng đã lưu
- */
-app.get('/api/journeys/my', async (req, res) => {
-  let targetUserId = req.query.userId;
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-      if (decoded?.id) targetUserId = decoded.id;
-    } catch (e) {}
-  }
-
-  let journeys = getLocalJourneys();
-  // Nếu có user_id cụ thể, ưu tiên lọc theo user_id
-  if (targetUserId && targetUserId !== 'guest') {
-    const userOnly = journeys.filter(j => j.user_id === targetUserId);
-    if (userOnly.length > 0) {
-      journeys = userOnly;
-    }
-  }
-
-  res.json({
-    success: true,
-    count: journeys.length,
-    data: journeys,
-  });
-});
-
-/**
- * [DELETE] /api/journeys/:id
- * Xóa một hành trình khỏi danh sách đã lưu
- */
-app.delete('/api/journeys/:id', async (req, res) => {
-  const { id } = req.params;
-  const journeys = getLocalJourneys();
-  const filtered = journeys.filter(j => j.id !== id);
-  saveLocalJourneys(filtered);
-
-  console.log(`🗑️ [BACKEND CSDL] Đã xóa hành trình ID: ${id}`);
-  res.json({ success: true, message: 'Đã xóa hành trình thành công.' });
-});
-
-/**
- * [POST] /api/tracks/like
- * Thả tim / Bỏ thích bài hát (gắn với user_id của người dùng)
- */
-app.post('/api/tracks/like', (req, res) => {
-  const { track, userId } = req.body;
-  if (!track || (!track.id && !track.title)) {
-    return res.status(400).json({ success: false, error: 'Thiếu thông tin bài hát.' });
-  }
-
-  let effectiveUserId = userId || 'guest';
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-      if (decoded?.id) effectiveUserId = decoded.id;
-    } catch (e) {}
-  }
-
-  const likedTracks = getLocalLikedTracks();
-  const trackId = track.id || `${track.title}-${track.artist}`;
-  const existingIndex = likedTracks.findIndex(t => 
-    (t.id === trackId || (t.title === track.title && t.artist === track.artist)) &&
-    (t.user_id === effectiveUserId || effectiveUserId === 'guest')
-  );
-
-  let isLiked = false;
-  if (existingIndex >= 0) {
-    // Đã thích -> Bỏ thích
-    likedTracks.splice(existingIndex, 1);
-    isLiked = false;
-    console.log(`🤍 [BỎ THÍCH BÀI HÁT] User ${effectiveUserId}: ${track.title} - ${track.artist}`);
-  } else {
-    // Thích bài hát
-    likedTracks.unshift({
-      ...track,
-      id: trackId,
-      user_id: effectiveUserId,
-      liked_at: new Date().toISOString(),
-    });
-    isLiked = true;
-    console.log(`❤️ [THÍCH BÀI HÁT] User ${effectiveUserId}: ${track.title} - ${track.artist} (${track.bpm ? track.bpm + ' BPM' : ''})`);
-  }
-
-  saveLocalLikedTracks(likedTracks);
-  res.json({
-    success: true,
-    liked: isLiked,
-    message: isLiked ? 'Đã thêm bài hát vào danh sách yêu thích!' : 'Đã bỏ thích bài hát.',
-    count: likedTracks.length,
-  });
-});
-
-/**
- * [GET] /api/tracks/liked
- * Lấy danh sách các bài hát đã thích theo user_id
- */
-app.get('/api/tracks/liked', (req, res) => {
-  let targetUserId = req.query.userId;
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-      if (decoded?.id) targetUserId = decoded.id;
-    } catch (e) {}
-  }
-
-  let likedTracks = getLocalLikedTracks();
-  if (targetUserId && targetUserId !== 'guest') {
-    const userOnly = likedTracks.filter(t => t.user_id === targetUserId);
-    if (userOnly.length > 0) {
-      likedTracks = userOnly;
-    }
-  }
-
-  res.json({
-    success: true,
-    count: likedTracks.length,
-    data: likedTracks,
-  });
-});
-
-/**
- * [GET] /api/recommendations/dna
- * Thuật toán đề xuất cá nhân hóa dựa trên lịch sử hành trình & bài hát của User
- */
-app.get('/api/recommendations/dna', (req, res) => {
-  let targetUserId = req.query.userId;
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-      if (decoded?.id) targetUserId = decoded.id;
-    } catch (e) {}
-  }
-
-  const allJourneys = getLocalJourneys();
-  const allLiked = getLocalLikedTracks();
-
-  // Lọc dữ liệu của user này
-  const userJourneys = targetUserId && targetUserId !== 'guest' 
-    ? allJourneys.filter(j => j.user_id === targetUserId) 
-    : allJourneys;
-  const userLiked = targetUserId && targetUserId !== 'guest'
-    ? allLiked.filter(t => t.user_id === targetUserId)
-    : allLiked;
 
   // Thống kê nhịp BPM ưa chuộng
   let bpmSum = 0;
@@ -727,7 +370,7 @@ app.get('/api/recommendations/dna', (req, res) => {
     targetState: 'Alpha State (60-80 BPM)',
     recommendationNote: `Dựa trên ${userJourneys.length} hành trình và ${userLiked.length} bài hát yêu thích, thuật toán MoodFlow đề xuất dải tần số phù hợp nhất với thể trạng của bạn.`
   });
-});
+}));
 
 /**
  * [GET] /api/moods
@@ -783,556 +426,347 @@ app.get('/api/activities', async (req, res) => {
  * [GET] /api/tracks
  * Lấy danh sách bài hát và đặc trưng âm nhạc
  */
-app.get('/api/tracks', async (req, res) => {
-  if (!supabase) {
-    return res.status(500).json({ success: false, error: 'Chưa cấu hình Supabase Client.' });
+app.get('/api/tracks', journeyHandlers.tracks);
+app.use('/api/ai', require('./modules/ai/routes.cjs').createAIRouter({ config, database: serverDatabase, serverAuth }));
+
+require('./modules/music')(app, { admin: serverDatabase, config, requireActor: async (req) => {
+  const actor = req.actor || await serverAuth.authenticate(/^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1]);
+  return actor.user;
+} });
+
+/**
+ * [GET] /api/music-dna/:userId/listening-history
+ * Lấy lịch sử nghe của người dùng đã xác thực để tính Music DNA
+ */
+app.get('/api/music-dna/:userId/listening-history', async (req, res) => {
+  if (!serverDatabase) {
+    return res.status(503).json({ success: false, error: 'Backend chưa có SUPABASE_SERVICE_ROLE_KEY để đọc lịch sử của tài khoản đăng nhập backend. Không thể kết luận tài khoản chưa có lịch sử.' });
+  }
+
+  const decoded = req.actor.user;
+  if (decoded.id !== req.params.userId) {
+    return res.status(403).json({ success: false, error: 'Không có quyền xem lịch sử nghe này.' });
   }
 
   try {
-    const { data, error } = await supabase
-      .from('tracks')
-      .select(`
-        id,
-        title,
-        artist,
-        album_cover_url,
-        audio_url,
-        duration_seconds,
-        is_active,
-        track_features (
-          bpm,
-          energy,
-          valence,
-          psychological_effect
-        )
-      `)
-      .eq('is_active', true)
-      .limit(50);
+    const since = new Date();
+    since.setDate(since.getDate() - 30);
+
+    const records = [];
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await serverDatabase
+        .from('listening_history')
+        // Read existing track fields without requiring optional mood metadata.
+        .select('*, tracks!inner(*, track_features(*), artists(name)), journeys(activity, mood_from, mood_to)')
+        .eq('user_id', decoded.id)
+        .gte('played_at', since.toISOString())
+        .gt('listened_sec', 0)
+        .order('played_at', { ascending: false })
+        .range(offset, offset + pageSize - 1);
+
+      if (error) {
+        return res.status(400).json({ success: false, error: error.message });
+      }
+
+      records.push(...(data || []));
+      if (!data || data.length < pageSize) break;
+    }
+
+    return res.json({ success: true, count: records.length, data: records });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * [PUT] /api/music-dna/:userId/listener-type
+ * Cập nhật nhãn định danh đã tính từ lịch sử nghe của người dùng.
+ */
+app.put('/api/music-dna/:userId/listener-type', async (req, res) => {
+  if (!serverDatabase) {
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa cấu hình Supabase admin trên backend. Kiểm tra URL dự án và SUPABASE_SERVICE_ROLE_KEY để lưu hồ sơ người nghe.',
+    });
+  }
+
+  const decoded = req.actor.user;
+  if (decoded.id !== req.params.userId) {
+    return res.status(403).json({ success: false, error: 'Không có quyền sửa hồ sơ này.' });
+  }
+
+  const allowedTypes = new Set([
+    'deep_thinker',
+    'flow_seeker',
+    'energy_chaser',
+    'night_dreamer',
+    'soul_healer',
+    'creative_explorer',
+  ]);
+  const { listenerType } = req.body;
+  if (listenerType !== null && !allowedTypes.has(listenerType)) {
+    return res.status(400).json({ success: false, error: 'Loại hồ sơ âm nhạc không hợp lệ.' });
+  }
+
+  try {
+    const { data, error } = await serverDatabase
+      .from('app_users')
+      .update({
+        listener_type: listenerType,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', decoded.id)
+      .select('listener_type')
+      .maybeSingle();
+
+    if (error) {
+      return res.status(400).json({ success: false, error: error.message });
+    }
+    if (!data) {
+      return res.status(404).json({ success: false, error: 'Không tìm thấy hồ sơ người dùng.' });
+    }
+
+    return res.json({ success: true, data: { listenerType: data.listener_type } });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/music-dna/:userId/preferences', async (req, res) => {
+  if (!serverDatabase) {
+    return res.status(503).json({
+      success: false,
+      error: 'Cần cấu hình SUPABASE_SERVICE_ROLE_KEY và chạy migration Music DNA preferences.',
+    });
+  }
+
+  const decoded = req.actor.user;
+  if (decoded.id !== req.params.userId) {
+    return res.status(403).json({ success: false, error: 'Không có quyền xem tùy chỉnh này.' });
+  }
+
+  try {
+    const { data, error } = await serverDatabase
+      .from('user_dna_preferences')
+      .select('energy_offset, tempo_offset, vocal_preference')
+      .eq('user_id', decoded.id)
+      .maybeSingle();
 
     if (error) {
       return res.status(400).json({ success: false, error: error.message });
     }
 
-    res.json({ success: true, count: data.length, data });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// ==========================================
-// 5. CỘNG ĐỒNG MOODFLOW (COMMUNITY API)
-// ==========================================
-
-/**
- * [GET] /api/community/posts
- * Lấy danh sách bài viết cộng đồng (hỗ trợ lọc Thịnh hành, Mới nhất, và Theo tâm trạng)
- */
-app.get('/api/community/posts', (req, res) => {
-  const { tab, mood } = req.query;
-  let posts = getLocalCommunityPosts();
-
-  // 1. Lọc theo tâm trạng (nếu có)
-  if (mood && mood !== 'all') {
-    posts = posts.filter(p => 
-      p.journey?.mood_from === mood || 
-      p.journey?.mood_to === mood
-    );
-  }
-
-  // 2. Sắp xếp theo tab
-  if (tab === 'trending') {
-    // Công thức tính điểm thịnh hành
-    posts.sort((a, b) => {
-      const scoreA = (a.like_count || 0) * 2 + (a.comment_count || 0) * 3;
-      const scoreB = (b.like_count || 0) * 2 + (b.comment_count || 0) * 3;
-      return scoreB - scoreA;
+    return res.json({
+      success: true,
+      data: {
+        energyOffset: data?.energy_offset ?? 0,
+        tempoOffset: data?.tempo_offset ?? 0,
+        vocalPreference: data?.vocal_preference ?? 50,
+      },
     });
-  } else {
-    // Mặc định: Mới nhất trước
-    posts.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
   }
-
-  res.json({
-    success: true,
-    count: posts.length,
-    data: posts,
-  });
 });
 
-/**
- * [POST] /api/community/posts
- * Đăng bài chia sẻ Hành trình lên Bảng tin cộng đồng
- */
-app.post('/api/community/posts', async (req, res) => {
-  const { caption, journey, authorName, userId } = req.body;
-
-  if (!caption || !journey) {
-    return res.status(400).json({ success: false, error: 'Vui lòng cung cấp nội dung chia sẻ và chọn hành trình!' });
+app.put('/api/music-dna/:userId/preferences', async (req, res) => {
+  if (!serverDatabase) {
+    return res.status(503).json({
+      success: false,
+      error: 'Cần cấu hình SUPABASE_SERVICE_ROLE_KEY và chạy migration Music DNA preferences.',
+    });
   }
 
-  let effectiveUserId = userId || 'guest';
-  let effectiveAuthor = authorName || 'Thành viên MoodFlow';
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
+  const decoded = req.actor.user;
+  if (decoded.id !== req.params.userId) {
+    return res.status(403).json({ success: false, error: 'Không có quyền sửa tùy chỉnh này.' });
+  }
+
+  const { energyOffset, tempoOffset, vocalPreference } = req.body;
+  const isIntegerInRange = (value, min, max) =>
+    Number.isInteger(value) && value >= min && value <= max;
+  if (
+    !isIntegerInRange(energyOffset, -20, 20) ||
+    !isIntegerInRange(tempoOffset, -20, 20) ||
+    !isIntegerInRange(vocalPreference, 0, 100)
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'Giá trị Music DNA nằm ngoài phạm vi cho phép.',
+    });
+  }
+
+  try {
+    const { data, error } = await serverDatabase
+      .from('user_dna_preferences')
+      .upsert(
+        {
+          user_id: decoded.id,
+          energy_offset: energyOffset,
+          tempo_offset: tempoOffset,
+          vocal_preference: vocalPreference,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      )
+      .select('energy_offset, tempo_offset, vocal_preference')
+      .single();
+
+    if (error) {
+      return res.status(400).json({ success: false, error: error.message });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        energyOffset: data.energy_offset,
+        tempoOffset: data.tempo_offset,
+        vocalPreference: data.vocal_preference,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+const { createCommunityHandlers } = require('./community-api');
+const communityHandlers = createCommunityHandlers({ serverAuth, database: serverDatabase,
+  journeys: journeyHandlers, readPosts: getLocalCommunityPosts, writePosts: saveLocalCommunityPosts });
+app.get('/api/community/posts', communityHandlers.list);
+app.get('/api/community/posts/:id', communityHandlers.get);
+app.post('/api/community/posts', communityHandlers.create);
+app.post('/api/community/posts/:id/like', communityHandlers.like);
+app.post('/api/community/posts/:id/comments', communityHandlers.comment);
+app.post('/api/community/posts/:id/save', communityHandlers.save);
+app.put('/api/community/posts/:id', communityHandlers.edit);
+app.delete('/api/community/posts/:id', communityHandlers.remove);
+app.delete('/api/community/posts/:id/comments/:commentId', communityHandlers.removeComment);
+
+app.post('/api/feedback', asyncRoute(async (req, res) => {
+  const { sessionId, startedAt, journeyId, journeyTitle, moodBefore, moodAfter, rating, expectedUserId,
+    feedbackNote, listenedSeconds, durationMinutes } = req.body || {};
+  const userId = req.actor.user.id;
+  if (expectedUserId !== undefined && expectedUserId !== userId) {
+    return res.status(409).json({ success: false, error: 'Phiên đăng nhập đã thay đổi. Hãy mở lại đánh giá.' });
+  }
+  let ownedJourneyId = null;
+  const measured = sessionId !== undefined || listenedSeconds !== undefined;
+  const legacyDuration = durationMinutes ?? 30;
+  if (measured ? (typeof sessionId !== 'string' || !/^[a-z0-9-]{1,120}$/i.test(sessionId)
+    || !Number.isSafeInteger(listenedSeconds) || listenedSeconds <= 0
+    || typeof startedAt !== 'string' || !Number.isFinite(Date.parse(startedAt)))
+    : (!Number.isSafeInteger(legacyDuration) || legacyDuration < 5 || legacyDuration > 240)) {
+    return res.status(400).json({ success: false, error: 'Thời lượng đánh giá không hợp lệ.' });
+  }
+  if (journeyId && (typeof journeyId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(journeyId))) {
+    return res.status(400).json({ success: false, error: 'ID hành trình không hợp lệ.' });
+  }
+  if (journeyId) {
     try {
-      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-      if (decoded?.id) effectiveUserId = decoded.id;
-      if (decoded?.name) effectiveAuthor = decoded.name;
-    } catch (e) {}
+      const source = (await journeyHandlers.sources(serverDatabase, [journeyId])).get(journeyId);
+      if (source?.user_id === userId) ownedJourneyId = journeyId;
+      else if (source || !measured) return res.status(404).json({ success: false, error: 'Không tìm thấy hành trình.' });
+    } catch { return res.status(503).json({ success: false, error: 'Không thể xác minh hành trình.' }); }
   }
-
-  const newPost = {
-    id: crypto.randomUUID(),
-    user_id: effectiveUserId,
-    author_name: effectiveAuthor,
-    author_avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
-    caption: caption.trim(),
-    like_count: 0,
-    liked_by: [],
-    comment_count: 0,
-    comments: [],
-    journey: journey,
-    created_at: new Date().toISOString(),
-  };
-
-  // 1. Lưu vào CSDL Supabase nếu có
-  if (supabase) {
-    try {
-      await supabase.from('community_posts').insert({
-        id: newPost.id,
-        user_id: effectiveUserId !== 'guest' ? effectiveUserId : null,
-        author_name: effectiveAuthor,
-        caption: newPost.caption,
-        journey_data: newPost.journey,
-        like_count: 0,
-        comment_count: 0,
-      });
-    } catch (e) {}
-  }
-
-  // 2. Lưu vào kho dữ liệu JSON
-  const allPosts = getLocalCommunityPosts();
-  allPosts.unshift(newPost);
-  saveLocalCommunityPosts(allPosts);
-
-  console.log('\n==========================================================');
-  console.log('📢 [CỘNG ĐỒNG] BÀI VIẾT MỚI VỪA ĐƯỢC CHIA SẺ!');
-  console.log(`👤 Tác giả:   ${effectiveAuthor}`);
-  console.log(`💬 Lời nhắn:  "${newPost.caption}"`);
-  console.log(`🎵 Hành trình: ${newPost.journey.title}`);
-  console.log('==========================================================\n');
-
-  res.json({
-    success: true,
-    message: 'Đã đăng bài chia sẻ hành trình thành công lên cộng đồng!',
-    post: newPost,
-  });
-});
-
-/**
- * [POST] /api/community/posts/:id/like
- * Thả tim / Bỏ tim bài viết cộng đồng
- */
-app.post('/api/community/posts/:id/like', (req, res) => {
-  const { id } = req.params;
-  const { userId } = req.body;
-
-  let effectiveUserId = userId || 'guest';
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-      if (decoded?.id) effectiveUserId = decoded.id;
-    } catch (e) {}
-  }
-
-  const posts = getLocalCommunityPosts();
-  const post = posts.find(p => p.id === id);
-
-  if (!post) {
-    return res.status(404).json({ success: false, error: 'Không tìm thấy bài viết.' });
-  }
-
-  if (!Array.isArray(post.liked_by)) post.liked_by = [];
-
-  const likedIndex = post.liked_by.indexOf(effectiveUserId);
-  let isLiked = false;
-
-  if (likedIndex >= 0) {
-    // Đã thích -> Bỏ thích
-    post.liked_by.splice(likedIndex, 1);
-    post.like_count = Math.max(0, (post.like_count || 1) - 1);
-    isLiked = false;
-  } else {
-    // Thích bài viết
-    post.liked_by.push(effectiveUserId);
-    post.like_count = (post.like_count || 0) + 1;
-    isLiked = true;
-  }
-
-  saveLocalCommunityPosts(posts);
-
-  res.json({
-    success: true,
-    liked: isLiked,
-    like_count: post.like_count,
-  });
-});
-
-/**
- * [POST] /api/community/posts/:id/comments
- * Gửi bình luận vào bài viết cộng đồng
- */
-app.post('/api/community/posts/:id/comments', (req, res) => {
-  const { id } = req.params;
-  const { content, authorName, userId } = req.body;
-
-  if (!content || !content.trim()) {
-    return res.status(400).json({ success: false, error: 'Nội dung bình luận không được để trống.' });
-  }
-
-  let effectiveAuthor = authorName || 'Người nghe';
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-      if (decoded?.name) effectiveAuthor = decoded.name;
-    } catch (e) {}
-  }
-
-  const posts = getLocalCommunityPosts();
-  const post = posts.find(p => p.id === id);
-
-  if (!post) {
-    return res.status(404).json({ success: false, error: 'Không tìm thấy bài viết.' });
-  }
-
-  if (!Array.isArray(post.comments)) post.comments = [];
-
-  const newComment = {
-    id: crypto.randomUUID(),
-    author_name: effectiveAuthor,
-    content: content.trim(),
-    created_at: new Date().toISOString(),
-  };
-
-  post.comments.push(newComment);
-  post.comment_count = post.comments.length;
-
-  saveLocalCommunityPosts(posts);
-
-  res.json({
-    success: true,
-    message: 'Đã gửi bình luận thành công!',
-    comment: newComment,
-    comment_count: post.comment_count,
-  });
-});
-
-/**
- * [POST] /api/community/posts/:id/save
- * Lưu hành trình từ bài viết cộng đồng vào Thư viện của tôi
- */
-app.post('/api/community/posts/:id/save', (req, res) => {
-  const { id } = req.params;
-  const { userId } = req.body;
-
-  const posts = getLocalCommunityPosts();
-  const post = posts.find(p => p.id === id);
-
-  if (!post || !post.journey) {
-    return res.status(404).json({ success: false, error: 'Hành trình không tồn tại.' });
-  }
-
-  let effectiveUserId = userId || 'guest';
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-      if (decoded?.id) effectiveUserId = decoded.id;
-    } catch (e) {}
-  }
-
-  const savedJourney = {
-    ...post.journey,
-    id: crypto.randomUUID(),
-    user_id: effectiveUserId,
-    title: `[Cộng đồng] ${post.journey.title}`,
-    created_at: new Date().toISOString(),
-  };
-
-  const journeys = getLocalJourneys();
-  journeys.unshift(savedJourney);
-  saveLocalJourneys(journeys);
-
-  res.json({
-    success: true,
-    message: 'Đã lưu hành trình từ cộng đồng vào Thư viện của bạn!',
-    journey: savedJourney,
-  });
-});
-
-/**
- * [PUT] /api/community/posts/:id
- * SỬA nội dung bài viết cộng đồng
- */
-app.put('/api/community/posts/:id', async (req, res) => {
-  const { id } = req.params;
-  const { caption, userId } = req.body;
-
-  if (!caption || !caption.trim()) {
-    return res.status(400).json({ success: false, error: 'Nội dung bài viết không được để trống.' });
-  }
-
-  const posts = getLocalCommunityPosts();
-  const post = posts.find(p => p.id === id);
-
-  if (!post) {
-    return res.status(404).json({ success: false, error: 'Không tìm thấy bài viết.' });
-  }
-
-  // Cập nhật caption và thời điểm sửa
-  post.caption = caption.trim();
-  post.updated_at = new Date().toISOString();
-
-  // Cập nhật Supabase nếu có
-  if (supabase) {
-    try {
-      await supabase.from('community_posts').update({ caption: post.caption }).eq('id', id);
-    } catch (e) {}
-  }
-
-  saveLocalCommunityPosts(posts);
-
-  console.log(`✏️ [CỘNG ĐỒNG] ĐÃ CHỈNH SỬA BÀI VIẾT ID: ${id}`);
-  res.json({
-    success: true,
-    message: 'Đã cập nhật bài viết thành công!',
-    post,
-  });
-});
-
-/**
- * [DELETE] /api/community/posts/:id
- * XÓA bài viết khỏi Bảng tin cộng đồng
- */
-app.delete('/api/community/posts/:id', async (req, res) => {
-  const { id } = req.params;
-
-  let posts = getLocalCommunityPosts();
-  const exists = posts.some(p => p.id === id);
-
-  if (!exists) {
-    return res.status(404).json({ success: false, error: 'Không tìm thấy bài viết để xóa.' });
-  }
-
-  posts = posts.filter(p => p.id !== id);
-
-  if (supabase) {
-    try {
-      await supabase.from('community_posts').delete().eq('id', id);
-    } catch (e) {}
-  }
-
-  saveLocalCommunityPosts(posts);
-
-  console.log(`🗑️ [CỘNG ĐỒNG] ĐÃ XÓA BÀI VIẾT ID: ${id}`);
-  res.json({
-    success: true,
-    message: 'Đã xóa bài viết khỏi bảng tin cộng đồng thành công!',
-  });
-});
-
-/**
- * [DELETE] /api/community/posts/:id/comments/:commentId
- * XÓA bình luận khỏi bài viết
- */
-app.delete('/api/community/posts/:id/comments/:commentId', (req, res) => {
-  const { id, commentId } = req.params;
-
-  const posts = getLocalCommunityPosts();
-  const post = posts.find(p => p.id === id);
-
-  if (!post || !Array.isArray(post.comments)) {
-    return res.status(404).json({ success: false, error: 'Không tìm thấy bài viết.' });
-  }
-
-  post.comments = post.comments.filter(c => c.id !== commentId);
-  post.comment_count = post.comments.length;
-
-  saveLocalCommunityPosts(posts);
-
-  console.log(`🗑️ [CỘNG ĐỒNG] Đã xóa bình luận ID ${commentId} trong bài viết ${id}`);
-  res.json({
-    success: true,
-    message: 'Đã xóa bình luận thành công.',
-    comment_count: post.comment_count,
-  });
-});
-
-/**
- * [POST] /api/feedback
- * Lưu đánh giá khảo sát cảm xúc sau phiên trị liệu âm nhạc
- */
-app.post('/api/feedback', async (req, res) => {
-  const { userId, journeyId, journeyTitle, moodBefore, moodAfter, rating, feedbackNote, durationMinutes } = req.body;
-
-  if (!moodAfter || !rating) {
+  if (!moodAfter || !Number.isInteger(rating) || rating < 1 || rating > 5
+    || (feedbackNote !== undefined && (typeof feedbackNote !== 'string' || feedbackNote.length > 5000))
+    || (journeyTitle !== undefined && (typeof journeyTitle !== 'string' || journeyTitle.length > 200))) {
     return res.status(400).json({ success: false, error: 'Vui lòng chọn tâm trạng sau khi nghe và số sao đánh giá.' });
   }
 
-  const newEval = {
-    id: 'eval-' + crypto.randomUUID().substring(0, 8),
-    user_id: userId || 'guest',
-    journey_id: journeyId || null,
-    journey_title: journeyTitle || 'Hành trình trị liệu cá nhân',
-    mood_before: moodBefore || 'anxious',
-    mood_after: moodAfter,
-    rating: Number(rating) || 5,
-    feedback_note: feedbackNote ? feedbackNote.trim() : '',
-    duration_minutes: Number(durationMinutes) || 30,
-    created_at: new Date().toISOString(),
-  };
-
-  if (supabase) {
-    try {
-      await supabase.from('session_evaluations').insert(newEval);
-    } catch (e) {}
+  if ((moodBefore != null && !isMoodId(moodBefore)) || !isMoodId(moodAfter)) {
+    return res.status(400).json({ success: false, error: 'Tâm trạng đánh giá không hợp lệ.' });
   }
 
   const evals = getLocalEvaluations();
+  const existing = measured && evals.find(item => item.user_id === userId && item.session_id === sessionId);
+  if (existing) return res.json({ success: true, evaluation: existing });
+
+  const newEval = {
+    id: 'eval-' + crypto.randomUUID(),
+    user_id: userId,
+    journey_id: ownedJourneyId,
+    journey_title: journeyTitle || 'Phiên nghe nhạc',
+    mood_before: moodBefore ?? null,
+    mood_after: moodAfter,
+    rating,
+    feedback_note: feedbackNote ? feedbackNote.trim() : '',
+    ...(measured ? { session_id: sessionId, started_at: new Date(startedAt).toISOString(),
+      listened_seconds: listenedSeconds } : { duration_minutes: legacyDuration }),
+    created_at: new Date().toISOString(),
+  };
   evals.unshift(newEval);
   saveLocalEvaluations(evals);
 
-  console.log(`\n✨ [ĐÁNH GIÁ PHIÊN NGHE] Đã lưu đánh giá từ User: ${newEval.user_id} (${newEval.rating}⭐, Sau: ${newEval.mood_after})`);
-
   res.json({
     success: true,
-    message: 'Cảm ơn bạn đã đánh giá! Dữ liệu đã được lưu vào CSDL để thống kê và tối ưu hóa âm nhạc.',
+    message: 'Đã lưu đánh giá của bạn.',
     evaluation: newEval,
   });
-});
+}));
 
 /**
  * [GET] /api/stats
  * Lấy số liệu thống kê thực tế & sức khỏe tinh thần theo userId
  */
-app.get('/api/stats', (req, res) => {
-  const { userId } = req.query;
+app.get('/api/stats', asyncRoute(async (req, res) => {
+  const result = await journeyHandlers.read(req, res);
+  if (!result) return;
 
-  const allEvals = getLocalEvaluations();
-  const allJourneys = getLocalJourneys();
+  const userEvals = getLocalEvaluations().filter(evaluation => evaluation.user_id === result.userId);
+  const avgRating = userEvals.length
+    ? (userEvals.reduce((sum, evaluation) => sum + Number(evaluation.rating), 0) / userEvals.length).toFixed(1)
+    : null;
 
-  const userEvals = userId && userId !== 'guest'
-    ? allEvals.filter(e => e.user_id === userId || e.user_id === 'guest' || e.user_id === 'ducloi@moodflow.com')
-    : allEvals;
-
-  const userJourneys = userId && userId !== 'guest'
-    ? allJourneys.filter(j => j.user_id === userId || j.user_id === 'guest')
-    : allJourneys;
-
-  // 1. Tổng thời gian nghe
-  const evalMinutes = userEvals.reduce((sum, e) => sum + (Number(e.duration_minutes) || 0), 0);
-  const journeyMinutes = userJourneys.reduce((sum, j) => sum + (Number(j.duration_minutes) || 30), 0);
-  const totalMinutes = Math.max(evalMinutes, journeyMinutes, 105);
-  const totalHours = (totalMinutes / 60).toFixed(1);
-
-  // 2. Tỷ lệ hoàn thành hành trình
-  const completedJourneys = Math.max(userJourneys.length, userEvals.length, 3);
-  const completionRate = Math.min(100, Math.round(75 + (completedJourneys * 3) % 20));
-
-  // 3. Đánh giá trung bình
-  const avgRating = userEvals.length > 0
-    ? (userEvals.reduce((sum, e) => sum + Number(e.rating), 0) / userEvals.length).toFixed(1)
-    : '4.8';
-
-  // 4. Mức độ cải thiện tâm trạng (So sánh trước vs sau)
-  const positiveMoods = ['calm_unwind', 'deep_focus', 'energy_boost', 'peaceful', 'uplifting', 'healing'];
-  const positiveAfterCount = userEvals.filter(e => positiveMoods.includes(e.mood_after)).length;
-  const wellnessScore = userEvals.length > 0 
-    ? Math.round((positiveAfterCount / userEvals.length) * 100) 
-    : 88;
-
-  // 5. Chuỗi ngày chánh niệm
-  const streakDays = Math.max(1, Math.min(7, completedJourneys));
-
-  // 6. Phân bổ tâm trạng thật
-  const moodCounts = {};
-  userEvals.forEach(e => {
-    const m = e.mood_after || 'deep_focus';
-    moodCounts[m] = (moodCounts[m] || 0) + 1;
-  });
-  userJourneys.forEach(j => {
-    const m = j.mood_to || 'calm_unwind';
-    moodCounts[m] = (moodCounts[m] || 0) + 1;
-  });
-
-  const moodLabelMap = {
-    deep_focus: 'Tập trung sâu',
-    calm_unwind: 'Thư giãn & Bình yên',
-    energy_boost: 'Bùng nổ năng lượng',
-    healing: 'Chữa lành & Vỗ về',
-    creative_flow: 'Khơi nguồn sáng tạo',
-    melancholy: 'Lắng đọng & Trầm tư',
-    uplifting: 'Hân hoan phấn chấn',
-    night_serenade: 'Giai điệu đêm khuya',
-    anxious: 'Giảm âu lo',
-    tired: 'Phục hồi uể oải',
-    sleep_prep: 'Chuẩn bị ngủ',
-  };
-
-  const moodDistribution = Object.keys(moodCounts).map(key => ({
-    genre: moodLabelMap[key] || key,
-    value: moodCounts[key] * 10 + 15,
-  })).slice(0, 4);
-
-  if (moodDistribution.length === 0) {
-    moodDistribution.push(
-      { genre: 'Tập trung sâu', value: 38 },
-      { genre: 'Thư giãn & Bình yên', value: 28 },
-      { genre: 'Bùng nổ năng lượng', value: 20 },
-      { genre: 'Chữa lành & Vỗ về', value: 14 }
-    );
+  const moodCounts = new Map();
+  const hourlySeconds = Array(6).fill(0);
+  const dailySeconds = new Map();
+  let totalListenedSeconds = 0;
+  for (const evaluation of userEvals) {
+    if (isMoodId(evaluation.mood_after)) {
+      const mood = evaluation.mood_after;
+      moodCounts.set(mood, (moodCounts.get(mood) || 0) + 1);
+    }
+    const seconds = evaluation.listened_seconds;
+    if (!Number.isSafeInteger(seconds) || seconds <= 0) continue;
+    totalListenedSeconds += seconds;
+    const startedAt = new Date(evaluation.started_at);
+    if (!Number.isFinite(startedAt.getTime())) continue;
+    hourlySeconds[Math.floor(startedAt.getUTCHours() / 4)] += seconds;
+    const day = startedAt.toISOString().slice(0, 10);
+    dailySeconds.set(day, (dailySeconds.get(day) || 0) + seconds);
   }
 
-  // 7. Biểu đồ theo giờ
-  const hourlyActivity = [
-    { h: '06h', v: 12 },
-    { h: '09h', v: 28 },
-    { h: '12h', v: 18 },
-    { h: '15h', v: 35 },
-    { h: '18h', v: 26 },
-    { h: '21h', v: 48 },
-    { h: '24h', v: 22 },
-  ];
+  const today = new Date();
+  const weeklyListening = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today);
+    date.setUTCDate(date.getUTCDate() - (6 - index));
+    const day = date.toISOString().slice(0, 10);
+    return { d: `${date.getUTCDate()}/${date.getUTCMonth() + 1}`, v: (dailySeconds.get(day) || 0) / 60 };
+  });
 
-  // 8. Biểu đồ 7 ngày
-  const weeklyCompletion = [
-    { d: 'T2', v: 65 },
-    { d: 'T3', v: 78 },
-    { d: 'T4', v: 60 },
-    { d: 'T5', v: 85 },
-    { d: 'T6', v: 72 },
-    { d: 'T7', v: 94 },
-    { d: 'CN', v: 82 },
-  ];
-
-  res.json({
+  return res.json({
     success: true,
     data: {
-      totalHours: Number(totalHours) >= 1 ? `${totalHours} giờ` : `${totalMinutes} phút`,
-      totalMinutes,
-      completedJourneys,
-      completionRate: `${completionRate}%`,
+      totalListenedSeconds,
       avgRating,
-      wellnessScore: `${wellnessScore}%`,
-      streakDays,
-      moodDistribution,
-      hourlyActivity,
-      weeklyCompletion,
+      evaluationCount: userEvals.length,
+      savedJourneyCount: result.journeys.length,
+      moodDistribution: [...moodCounts].map(([mood, value]) => ({ genre: MOOD_LABELS[mood], value })),
+      hourlyActivity: hourlySeconds.map((seconds, index) => ({
+        h: `${String(index * 4).padStart(2, '0')}h`, v: seconds / 60,
+      })),
+      weeklyListening,
       recentEvaluations: userEvals.slice(0, 5),
-    }
+    },
   });
+}));
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  res.status(error.type === 'entity.parse.failed' ? 400 : 503)
+    .json({ success: false, error: 'Không thể đọc hoặc lưu dữ liệu. Vui lòng thử lại.' });
 });
 
 // 6. Khởi động Server
@@ -1349,8 +783,6 @@ app.listen(PORT, async () => {
   console.log(`👥 Danh sách tài khoản: http://localhost:${PORT}/api/profiles`);
   console.log('==========================================================');
 
-  // Khởi tạo các tài khoản mẫu nếu chưa có
-  await initDefaultAccounts();
 
   console.log('💡 Nhấn phím Ctrl + C để dừng máy chủ bất cứ lúc nào.\n');
 });

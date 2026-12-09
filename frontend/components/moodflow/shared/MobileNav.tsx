@@ -1,24 +1,27 @@
 import React from 'react';
-import { View, Pressable, StyleSheet } from 'react-native';
-import { COLORS, NAV_ITEMS } from '@/constants/moodflow';
+import { ScrollView, Pressable, StyleSheet } from 'react-native';
+import { COLORS, NAV_ITEMS, NavItem } from '@/constants/moodflow';
 import Icon from '@/components/moodflow/shared/Icon';
 
 interface MobileNavProps {
   page: string;
   setPage: (p: string) => void;
+  items?: NavItem[];
   onLogout?: () => void;
 }
 
-export default function MobileNav({ page, setPage, onLogout }: MobileNavProps) {
-  const items = NAV_ITEMS.slice(0, 5);
+export default function MobileNav({ page, setPage, onLogout, items = NAV_ITEMS }: MobileNavProps) {
 
   return (
-    <View style={styles.container}>
+    <ScrollView horizontal style={styles.container} contentContainerStyle={styles.tabs}>
       {items.map((item) => {
         const active = page === item.id;
         return (
           <Pressable
             key={item.id}
+            accessibilityRole="button"
+            accessibilityLabel={item.id === 'settings' ? 'Cài đặt' : item.label}
+            accessibilityState={{ selected: active }}
             onPress={() => setPage(item.id)}
             style={styles.tab}
           >
@@ -30,40 +33,33 @@ export default function MobileNav({ page, setPage, onLogout }: MobileNavProps) {
           </Pressable>
         );
       })}
-      <Pressable onPress={() => setPage('settings')} style={styles.tab}>
-        <Icon
-          name="settings"
-          size={20}
-          color={page === 'settings' ? COLORS.text : COLORS.faint}
-        />
-      </Pressable>
       {onLogout && (
-        <Pressable onPress={onLogout} style={styles.tab}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Đăng xuất" onPress={onLogout} style={styles.tab}>
           <Icon name="logout" size={18} color={COLORS.danger} />
         </Pressable>
       )}
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 60,
+    height: 54,
+    flexGrow: 0,
     backgroundColor: COLORS.surface,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-    flexDirection: 'row',
+  },
+  tabs: {
+    flexGrow: 1,
     alignItems: 'center',
-    justifyContent: 'space-around',
-    zIndex: 40,
+    justifyContent: 'space-evenly',
   },
   tab: {
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 10,
+    flexGrow: 1,
+    minWidth: 44,
+    minHeight: 44,
   },
 });

@@ -1,0 +1,889 @@
+{
+  "verified_on": "2026-12-08",
+  "pending_queue": "expansion-20261208.jsonl",
+  "reference_catalog": "catalog.jsonl",
+  "reference_catalog_size": 1617,
+  "queue_size": 500,
+  "category_counts": {
+    "tet": 100,
+    "military": 50,
+    "viral_mood": 150,
+    "contemporary_folk": 50,
+    "wedding": 50,
+    "throwback": 50,
+    "family": 50
+  },
+  "version_counts": {
+    "Bản gốc": 11,
+    "Không ghi biến thể": 471,
+    "New Version": 2,
+    "Remix": 3,
+    "Speed Up": 1,
+    "Slowed": 1,
+    "Drill Version": 1,
+    "Special Version": 2,
+    "Atmospheric Version": 1,
+    "Em Thân Yêu Em Giỏi Quá Đi Version": 1,
+    "Acoustic": 1,
+    "Lo-fi": 1,
+    "Solo": 1,
+    "R&B Dance Version": 1,
+    "The Heroes Version": 1,
+    "Live": 1
+  },
+  "rights_counts": {
+    "pending": 500
+  },
+  "priority_counts": {
+    "pending": 14,
+    "unresolved": 1,
+    "playable": 20
+  },
+  "duplicate_recording_keys_in_queue": 0,
+  "duplicate_recording_keys_with_reference_catalog": 0,
+  "duplicate_source_links": 0,
+  "priority_tracks": [
+    {
+      "requested_title": "Nhập Ngũ Mất Em",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Nhập Ngũ Mất Em",
+          "artist": "Thái Học, Đỗ Ngọc Thắng",
+          "version": "Không ghi biến thể",
+          "source_url": "https://www.youtube.com/watch?v=QzeXyA-lBhY"
+        }
+      ]
+    },
+    {
+      "requested_title": "Hai Năm Thôi Mà",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Hai Năm Thôi Mà",
+          "artist": "An Clock",
+          "version": "Không ghi biến thể",
+          "source_url": "https://music.apple.com/vn/album/1859542981?i=1859542987"
+        }
+      ]
+    },
+    {
+      "requested_title": "Em Có Đợi Anh Không",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Em Có Đợi Anh Không",
+          "artist": "Mạnh Hakyno",
+          "version": "Không ghi biến thể",
+          "source_url": "https://www.youtube.com/watch?v=qp0E8cTvyOU"
+        }
+      ]
+    },
+    {
+      "requested_title": "Chờ Anh Nhé Em",
+      "status": "unresolved",
+      "playable": [],
+      "pending": [],
+      "composition_reference": "https://hopam123.com/bai-hat/cho-anh-nhe-em-ut-thuan",
+      "reason": "Có nguồn tên tác phẩm của Út Thuận. Chưa xác minh được một bản thu cụ thể có nguồn phát hành."
+    },
+    {
+      "requested_title": "Tết Bình An",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Tết Bình An (Remix)",
+          "artist": "Hana Cẩm Tiên, 9C Media",
+          "version": "Remix",
+          "source_url": "https://www.nhaccuatui.com/song/7JXdpfNu4oz7",
+          "catalog_id": "e06b6a98758c60b2481a0c66",
+          "source_urls": [
+            "https://www.nhaccuatui.com/song/7JXdpfNu4oz7",
+            "https://music.apple.com/vn/album/t%E1%BA%BFt-b%C3%ACnh-an-remix/1664349131?i=1664349801&uo=4",
+            "https://music.apple.com/vn/album/t%E1%BA%BFt-b%C3%ACnh-an-edm-remix/1786870641?i=1786870642&uo=4",
+            "https://music.apple.com/vn/album/t%E1%BA%BFt-b%C3%ACnh-an-remix/1866874316?i=1866874317&uo=4",
+            "https://www.nhaccuatui.com/playlist/1708421190UXXT",
+            "https://www.youtube.com/watch?v=sgbtelxaCKg"
+          ]
+        }
+      ],
+      "pending": [
+        {
+          "title": "Tết Bình An",
+          "artist": "Hana Cẩm Tiên",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/us/album/t%E1%BA%BFt-b%C3%ACnh-an-single/1865081732"
+        }
+      ]
+    },
+    {
+      "requested_title": "Ngày Tết Quê Em",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Ngày Tết Quê Em",
+          "artist": "V.Music, Ái Phương, Bảo Anh & Yến Chi",
+          "version": "Không ghi biến thể",
+          "source_url": "https://music.apple.com/vn/album/ng%C3%A0y-t%E1%BA%BFt-qu%C3%AA-em/1789744650?i=1789744661"
+        }
+      ]
+    },
+    {
+      "requested_title": "Tết Đong Đầy",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Tết Đong Đầy",
+          "artist": "KHOA, Kay Trần, Duck V",
+          "version": "Bản gốc",
+          "source_url": "https://www.youtube.com/watch?v=gOtfJ151ue4"
+        }
+      ]
+    },
+    {
+      "requested_title": "Tết Nhà Mình",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Tết Nhà Mình (feat. Lăng LD)",
+          "artist": "Hòa Minzy",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/t%E1%BA%BFt-nh%C3%A0-m%C3%ACnh-feat-l%C4%83ng-ld/1550884780?i=1550884785&uo=4",
+          "catalog_id": "c1432199503de00f867d2db3",
+          "source_urls": [
+            "https://music.apple.com/vn/album/t%E1%BA%BFt-nh%C3%A0-m%C3%ACnh-feat-l%C4%83ng-ld/1550884780?i=1550884785&uo=4",
+            "https://open.spotify.com/track/15yC0BCinDyknKpjk0VLku",
+            "https://kworb.net/spotify/country/vn_weekly_totals.html",
+            "https://www.youtube.com/watch?v=MpmuiEfHIcM"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Tết Này Con Sẽ Về",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Tết Này Con Sẽ Về",
+          "artist": "Bùi Công Nam",
+          "version": "Không ghi biến thể",
+          "source_url": "https://music.apple.com/vn/song/t%E1%BA%BFt-n%C3%A0y-con-s%E1%BA%BD-v%E1%BB%81/1603833577"
+        }
+      ]
+    },
+    {
+      "requested_title": "Tết Ơi Tết À",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Tết Ơi Tết À",
+          "artist": "Hòa Minzy, Erik & Đức Phúc",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/t%E1%BA%BFt-%C6%A1i-t%E1%BA%BFt-%C3%A0/1804832851?i=1804832860&uo=4",
+          "catalog_id": "450d9023b1b274f1cb637257",
+          "source_urls": [
+            "https://music.apple.com/vn/album/t%E1%BA%BFt-%C6%A1i-t%E1%BA%BFt-%C3%A0/1804832851?i=1804832860&uo=4",
+            "https://open.spotify.com/track/775KVGrUJrYSllp4fTytF9",
+            "https://kworb.net/spotify/country/vn_weekly_totals.html",
+            "https://www.youtube.com/watch?v=eCrRoUYbX9o"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Ngày Xuân Long Phụng Sum Vầy",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Ngày Xuân Long Phụng Sum Vầy",
+          "artist": "Bích Phương",
+          "version": "Không ghi biến thể",
+          "source_url": "https://music.apple.com/vn/album/ng%C3%A0y-xu%C3%A2n-long-ph%E1%BB%A5ng-sum-v%E1%BA%A7y/1749301765?i=1749301770"
+        }
+      ]
+    },
+    {
+      "requested_title": "Năm Qua Đã Làm Gì",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Năm Qua Đã Làm Gì",
+          "artist": "Noo Phước Thịnh",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/n%C4%83m-qua-%C4%91%C3%A3-l%C3%A0m-g%C3%AC/1794651209?i=1794651706&uo=4",
+          "catalog_id": "86f1ad53c117bd8e8dae1a0d",
+          "source_urls": [
+            "https://music.apple.com/vn/album/n%C4%83m-qua-%C4%91%C3%A3-l%C3%A0m-g%C3%AC/1794651209?i=1794651706&uo=4",
+            "https://open.spotify.com/track/3c8uiVApPGVchcLqP2vlwf",
+            "https://kworb.net/spotify/country/vn_weekly_totals.html",
+            "https://www.youtube.com/watch?v=3hQqmqlXPEI"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Chuyện Cũ Bỏ Qua",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Chuyện Cũ Bỏ Qua",
+          "artist": "Bích Phương",
+          "version": "Bản gốc",
+          "source_url": "https://www.youtube.com/watch?v=kDmOOj5Y0DI"
+        }
+      ]
+    },
+    {
+      "requested_title": "Đi Về Nhà",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Đi Về Nhà",
+          "artist": "Đen, JustaTee",
+          "version": "Bản gốc",
+          "source_url": "https://www.nhaccuatui.com/song/XHV3SoLRUF8j",
+          "catalog_id": "9ac7c7434c26d140c8c6144e",
+          "source_urls": [
+            "https://www.nhaccuatui.com/song/XHV3SoLRUF8j",
+            "https://music.apple.com/vn/album/%C4%91i-v%E1%BB%81-nh%C3%A0/1545383581?i=1545383723&uo=4",
+            "https://open.spotify.com/track/7LVrrX8pkzI9fMF88nGabt",
+            "https://www.nhaccuatui.com/playlist/1706159027iIgy",
+            "https://kworb.net/spotify/country/vn_weekly_totals.html",
+            "https://musicrank.org/track/%C4%91i-ve-nha-%C4%91en-trk_01M2MC17EES53XB7Q43S0ZPRGA",
+            "https://www.youtube.com/watch?v=SfVqTHW5cIU"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Bông Hoa Nở Muộn",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Bông Hoa Nở Muộn",
+          "artist": "Khanh Trung",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/b%C3%B4ng-hoa-n%E1%BB%9F-mu%E1%BB%99n/1714242233?i=1714242246&uo=4",
+          "catalog_id": "2c87e84b3e765a1bf278835b",
+          "source_urls": [
+            "https://music.apple.com/vn/album/b%C3%B4ng-hoa-n%E1%BB%9F-mu%E1%BB%99n/1714242233?i=1714242246&uo=4",
+            "https://www.youtube.com/watch?v=lW4ASnnbZ7Y"
+          ]
+        },
+        {
+          "title": "Bông Hoa Nở Muộn (Lofi)",
+          "artist": "Khanh Trung & Hana Cẩm Tiên",
+          "version": "Lo-fi",
+          "source_url": "https://music.apple.com/vn/album/b%C3%B4ng-hoa-n%E1%BB%9F-mu%E1%BB%99n-lofi/1866903587?i=1866903841&uo=4",
+          "catalog_id": "7ccc1b3d168d18b62c359881",
+          "source_urls": [
+            "https://music.apple.com/vn/album/b%C3%B4ng-hoa-n%E1%BB%9F-mu%E1%BB%99n-lofi/1866903587?i=1866903841&uo=4",
+            "https://www.youtube.com/watch?v=Ujc5aR9LhD0"
+          ]
+        },
+        {
+          "title": "Bông Hoa Nở Muộn (Remix)",
+          "artist": "Hana Cẩm Tiên, Khanh Trung & VM",
+          "version": "Remix",
+          "source_url": "https://music.apple.com/vn/album/b%C3%B4ng-hoa-n%E1%BB%9F-mu%E1%BB%99n-remix/6816014611?i=6816014760&uo=4",
+          "catalog_id": "482235bba97a7e5422b26dce",
+          "source_urls": [
+            "https://music.apple.com/vn/album/b%C3%B4ng-hoa-n%E1%BB%9F-mu%E1%BB%99n-remix/6816014611?i=6816014760&uo=4",
+            "https://music.apple.com/vn/album/b%C3%B4ng-hoa-n%E1%BB%9F-mu%E1%BB%99n-remix/1856916357?i=1856916358&uo=4",
+            "https://www.youtube.com/watch?v=ctMEOu5Rj7U"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Bông Hoa Đẹp Nhất",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Bông Hoa Đẹp Nhất (Live)",
+          "artist": "Quân A.P",
+          "version": "Live",
+          "source_url": "https://music.apple.com/vn/album/b%C3%B4ng-hoa-%C4%91%E1%BA%B9p-nh%E1%BA%A5t-live/1845803165?i=1845803345&uo=4",
+          "catalog_id": "4aba7e508a950e0c45b365cc",
+          "source_urls": [
+            "https://music.apple.com/vn/album/b%C3%B4ng-hoa-%C4%91%E1%BA%B9p-nh%E1%BA%A5t-live/1845803165?i=1845803345&uo=4",
+            "https://www.youtube.com/watch?v=X2FQb7SUxBM"
+          ]
+        },
+        {
+          "title": "Bông Hoa Đẹp Nhất (Lofi)",
+          "artist": "Quân A.P",
+          "version": "Lo-fi",
+          "source_url": "https://music.apple.com/vn/album/b%C3%B4ng-hoa-%C4%91%E1%BA%B9p-nh%E1%BA%A5t-lofi/1768322522?i=1768322534&uo=4",
+          "catalog_id": "0931c43a18db3e7e6420f718",
+          "source_urls": [
+            "https://music.apple.com/vn/album/b%C3%B4ng-hoa-%C4%91%E1%BA%B9p-nh%E1%BA%A5t-lofi/1768322522?i=1768322534&uo=4",
+            "https://www.youtube.com/watch?v=lWHxYZDkPOU"
+          ]
+        },
+        {
+          "title": "Bông Hoa Đẹp Nhất",
+          "artist": "Quân A.P",
+          "version": "Bản gốc",
+          "source_url": "https://www.nhaccuatui.com/song/fxzSfkWYOwYl",
+          "catalog_id": "575d76f0c19270ed8e44e5bb",
+          "source_urls": [
+            "https://www.nhaccuatui.com/song/fxzSfkWYOwYl",
+            "https://music.apple.com/vn/album/b%C3%B4ng-hoa-%C4%91%E1%BA%B9p-nh%E1%BA%A5t/1768317419?i=1768317421&uo=4",
+            "https://open.spotify.com/track/4TyQKEifYDWTfTSRwpxlYI",
+            "https://www.nhaccuatui.com/playlist/17042844036HtE",
+            "https://kworb.net/spotify/country/vn_weekly.html",
+            "https://kworb.net/spotify/country/vn_weekly_totals.html",
+            "https://www.youtube.com/watch?v=e2Xx7WcvEns"
+          ]
+        },
+        {
+          "title": "Bông Hoa Đẹp Nhất (Remix)",
+          "artist": "Quân A.P",
+          "version": "Remix",
+          "source_url": "https://music.apple.com/vn/album/b%C3%B4ng-hoa-%C4%91%E1%BA%B9p-nh%E1%BA%A5t-remix/1768322522?i=1768322529&uo=4",
+          "catalog_id": "95e62ef6c21b5e28cc98b93e",
+          "source_urls": [
+            "https://music.apple.com/vn/album/b%C3%B4ng-hoa-%C4%91%E1%BA%B9p-nh%E1%BA%A5t-remix/1768322522?i=1768322529&uo=4",
+            "https://www.youtube.com/watch?v=fhEYphnh2es"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Như Bến Đợi Đò",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Như Bến Đợi Đò (Remix)",
+          "artist": "H2O Remix, Hana Cẩm Tiên & Khánh Ân",
+          "version": "Remix",
+          "source_url": "https://music.apple.com/vn/album/nh%C6%B0-b%E1%BA%BFn-%C4%91%E1%BB%A3i-%C4%91%C3%B2-remix/1862115777?i=1862115859&uo=4",
+          "catalog_id": "5e99c57db7527092b87901cf",
+          "source_urls": [
+            "https://music.apple.com/vn/album/nh%C6%B0-b%E1%BA%BFn-%C4%91%E1%BB%A3i-%C4%91%C3%B2-remix/1862115777?i=1862115859&uo=4",
+            "https://music.apple.com/vn/album/nh%C6%B0-b%E1%BA%BFn-%C4%91%E1%BB%A3i-%C4%91%C3%B2-remix/6771357699?i=6771358186&uo=4",
+            "https://music.apple.com/vn/album/nh%C6%B0-b%E1%BA%BFn-%C4%91%E1%BB%A3i-%C4%91%C3%B2-remix-edm/6817502117?i=6817502121&uo=4",
+            "https://www.youtube.com/watch?v=f3lSXI8ocvE"
+          ]
+        }
+      ],
+      "pending": [
+        {
+          "title": "Như Bến Đợi Đò",
+          "artist": "Khánh Ân & Hana Cẩm Tiên",
+          "version": "Bản gốc",
+          "source_url": "https://www.youtube.com/watch?v=b9B9Bktjs9I"
+        }
+      ]
+    },
+    {
+      "requested_title": "Vương Vấn",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Vương Vấn",
+          "artist": "Hana Cẩm Tiên & TVK",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/us/album/v%C6%B0%C6%A1ng-v%E1%BA%A5n-single/1796392292"
+        }
+      ]
+    },
+    {
+      "requested_title": "Sóng Gió",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Sóng Gió",
+          "artist": "ICM & Jack",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/s%C3%B3ng-gi%C3%B3/1804872817?i=1804872818&uo=4",
+          "catalog_id": "4474b34b42cab20c294650e0",
+          "source_urls": [
+            "https://music.apple.com/vn/album/s%C3%B3ng-gi%C3%B3/1804872817?i=1804872818&uo=4",
+            "https://www.youtube.com/watch?v=SEsMhb74jTI"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Bạc Phận",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Bạc Phận (Piano Version)",
+          "artist": "ICM & Jack",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/b%E1%BA%A1c-ph%E1%BA%ADn-piano-version/1803991579?i=1803991821&uo=4",
+          "catalog_id": "041f29aa25e124a20f1037f6",
+          "source_urls": [
+            "https://music.apple.com/vn/album/b%E1%BA%A1c-ph%E1%BA%ADn-piano-version/1803991579?i=1803991821&uo=4",
+            "https://www.youtube.com/watch?v=hpZby82LAFA"
+          ]
+        },
+        {
+          "title": "Bạc Phận (feat. K-ICM)",
+          "artist": "ICM & Jack",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/b%E1%BA%A1c-ph%E1%BA%ADn-feat-k-icm/1809979308?i=1809979370&uo=4",
+          "catalog_id": "922aa75d9813957cc72685a8",
+          "source_urls": [
+            "https://music.apple.com/vn/album/b%E1%BA%A1c-ph%E1%BA%ADn-feat-k-icm/1809979308?i=1809979370&uo=4",
+            "https://www.youtube.com/watch?v=SVabK4a2w-Y"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Hồng Nhan",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Hồng Nhan",
+          "artist": "Jack",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/h%E1%BB%93ng-nhan/1856923257?i=1856923258&uo=4",
+          "catalog_id": "0d1205f85abe78abe63b5a71",
+          "source_urls": [
+            "https://music.apple.com/vn/album/h%E1%BB%93ng-nhan/1856923257?i=1856923258&uo=4",
+            "https://www.youtube.com/watch?v=ymgdtsTJ3lM"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Hành Lang Cũ",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Hành Lang Cũ (Hạ Nhớ)",
+          "artist": "Long Nón Lá & Masew",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/us/album/h%C3%A0nh-lang-c%C5%A9-h%E1%BA%A1-nh%E1%BB%9B/1699039596?i=1699039601&uo=4",
+          "catalog_id": "99b26da304abb4c15642442f",
+          "source_urls": [
+            "https://music.apple.com/us/album/h%C3%A0nh-lang-c%C5%A9-h%E1%BA%A1-nh%E1%BB%9B/1699039596?i=1699039601&uo=4",
+            "https://www.youtube.com/watch?v=kyck8iUOTKU"
+          ]
+        }
+      ],
+      "pending": [],
+      "alias_reference": "https://music.apple.com/us/album/h%C3%A0nh-lang-c%C5%A9-h%E1%BA%A1-nh%E1%BB%9B-single/1699039596"
+    },
+    {
+      "requested_title": "Hoa Cỏ Lau",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Hoa Cỏ Lau",
+          "artist": "Phong Max",
+          "version": "Bản gốc",
+          "source_url": "https://www.nhaccuatui.com/song/OwteyVfDWWqf",
+          "catalog_id": "3bc28d2f83dda05cd032ca49",
+          "source_urls": [
+            "https://www.nhaccuatui.com/song/OwteyVfDWWqf",
+            "https://music.apple.com/vn/album/hoa-c%E1%BB%8F-lau/1856888752?i=1856888753&uo=4",
+            "https://open.spotify.com/track/4ZOCzRRThD32cGu8aeqOBb",
+            "https://kworb.net/spotify/country/vn_weekly_totals.html",
+            "https://www.youtube.com/watch?v=rSso1Z-7ct0"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Tương Phùng",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Tương Phùng",
+          "artist": "Long Nón Lá & The 199x",
+          "version": "Bản gốc",
+          "source_url": "https://www.youtube.com/watch?v=RrNYiCDhLVE",
+          "catalog_id": "fe64986889b56dbf9d6cde86",
+          "source_urls": [
+            "https://www.youtube.com/watch?v=RrNYiCDhLVE",
+            "https://music.apple.com/us/album/t%C6%B0%C6%A1ng-ph%C3%B9ng-single/1560936233"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Hoàng Hoa Ký",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Hoàng Hoa Ký",
+          "artist": "Long Nón Lá",
+          "version": "Bản gốc",
+          "source_url": "https://www.youtube.com/watch?v=6BrL9tWDYrU",
+          "catalog_id": "1e4c6b64375c3e94ca3d0671",
+          "source_urls": [
+            "https://www.youtube.com/watch?v=6BrL9tWDYrU",
+            "https://music.amazon.in/albums/B0B5LW24FK"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Cô Độc Vương",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Cô Độc Vương",
+          "artist": "Thiên Tú",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/c%C3%B4-%C4%91%E1%BB%99c-v%C6%B0%C6%A1ng/1699050577?i=1699051045&uo=4",
+          "catalog_id": "0e57ce29b1196e46aefea991",
+          "source_urls": [
+            "https://music.apple.com/vn/album/c%C3%B4-%C4%91%E1%BB%99c-v%C6%B0%C6%A1ng/1699050577?i=1699051045&uo=4",
+            "https://www.youtube.com/watch?v=zydLfNn9T18"
+          ]
+        },
+        {
+          "title": "Cô Độc Vương (Remix)",
+          "artist": "Thiên Tú",
+          "version": "Remix",
+          "source_url": "https://music.apple.com/vn/album/c%C3%B4-%C4%91%E1%BB%99c-v%C6%B0%C6%A1ng-remix/1699050577?i=1699051062&uo=4",
+          "catalog_id": "a75da0e6053e3b2e9bfa5002",
+          "source_urls": [
+            "https://music.apple.com/vn/album/c%C3%B4-%C4%91%E1%BB%99c-v%C6%B0%C6%A1ng-remix/1699050577?i=1699051062&uo=4",
+            "https://www.youtube.com/watch?v=66HBJeRhhIk"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Ngắm Hoa Lệ Rơi",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Ngắm Hoa Lệ Rơi",
+          "artist": "Châu Khải Phong",
+          "version": "Bản gốc",
+          "source_url": "https://www.nhaccuatui.com/song/8eytB4JZeCWk",
+          "catalog_id": "fbee8b71e5a5a2227aef7233",
+          "source_urls": [
+            "https://www.nhaccuatui.com/song/8eytB4JZeCWk",
+            "https://music.apple.com/vn/album/ng%E1%BA%AFm-hoa-l%E1%BB%87-r%C6%A1i/1799683732?i=1799683736&uo=4",
+            "https://www.nhaccuatui.com/playlist/BPFzlAGAPJ7U",
+            "https://www.youtube.com/watch?v=SItFPrgEITM"
+          ]
+        },
+        {
+          "title": "Ngắm Hoa Lệ Rơi (Remix)",
+          "artist": "Châu Khải Phong",
+          "version": "Remix",
+          "source_url": "https://music.apple.com/vn/album/ng%E1%BA%AFm-hoa-l%E1%BB%87-r%C6%A1i-remix/1637502516?i=1637502811&uo=4",
+          "catalog_id": "30ab481cd9fa188fb6e41bbd",
+          "source_urls": [
+            "https://music.apple.com/vn/album/ng%E1%BA%AFm-hoa-l%E1%BB%87-r%C6%A1i-remix/1637502516?i=1637502811&uo=4",
+            "https://www.youtube.com/watch?v=R_sBvAuRLf4"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Ai Mang Cô Đơn Đi",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Ai Mang Cô Đơn Đi (Acoustic)",
+          "artist": "ICM & APJ",
+          "version": "Acoustic",
+          "source_url": "https://music.apple.com/vn/album/ai-mang-c%C3%B4-%C4%91%C6%A1n-%C4%91i-acoustic/1810074873?i=1810074875&uo=4",
+          "catalog_id": "b04a1fefa3d9d76032013bdf",
+          "source_urls": [
+            "https://music.apple.com/vn/album/ai-mang-c%C3%B4-%C4%91%C6%A1n-%C4%91i-acoustic/1810074873?i=1810074875&uo=4",
+            "https://www.youtube.com/watch?v=IyDQzTafgww"
+          ]
+        },
+        {
+          "title": "Ai Mang Cô Đơn Đi (Piano Version)",
+          "artist": "Thoại Nghi & ICM",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/ai-mang-c%C3%B4-%C4%91%C6%A1n-%C4%91i-piano-version/1857066200?i=1857066201&uo=4",
+          "catalog_id": "8f9e68c62a5684b462413b2e",
+          "source_urls": [
+            "https://music.apple.com/vn/album/ai-mang-c%C3%B4-%C4%91%C6%A1n-%C4%91i-piano-version/1857066200?i=1857066201&uo=4",
+            "https://www.youtube.com/watch?v=Q68xi7x7E6w"
+          ]
+        },
+        {
+          "title": "Ai Mang Cô Đơn Đi",
+          "artist": "ICM & APJ",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/ai-mang-c%C3%B4-%C4%91%C6%A1n-%C4%91i/1810074873?i=1810074874&uo=4",
+          "catalog_id": "a0c4f1d696b37182d7f81b72",
+          "source_urls": [
+            "https://music.apple.com/vn/album/ai-mang-c%C3%B4-%C4%91%C6%A1n-%C4%91i/1810074873?i=1810074874&uo=4",
+            "https://music.apple.com/us/album/ai-mang-c%C3%B4-%C4%91%C6%A1n-%C4%91i/1810074873?i=1810074874&uo=4",
+            "https://www.youtube.com/watch?v=ilKg0DZrOwY"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Tình Sầu Thiên Thu Muôn Lối",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Tình Sầu Thiên Thu Muôn Lối",
+          "artist": "Doãn Hiếu",
+          "version": "Bản gốc",
+          "source_url": "https://www.youtube.com/watch?v=Lm3UG2GXLHk"
+        }
+      ]
+    },
+    {
+      "requested_title": "Hạ Còn Vương Nắng",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Hạ Còn Vương Nắng",
+          "artist": "DatKaa & Kido",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/vn/album/h%E1%BA%A1-c%C3%B2n-v%C6%B0%C6%A1ng-n%E1%BA%AFng/1691343216?i=1691343413&uo=4",
+          "catalog_id": "e55ef4533c1a402576c09114",
+          "source_urls": [
+            "https://music.apple.com/vn/album/h%E1%BA%A1-c%C3%B2n-v%C6%B0%C6%A1ng-n%E1%BA%AFng/1691343216?i=1691343413&uo=4",
+            "https://zingmp3.vn/bai-hat/Ha-Con-Vuong-Nang-DatKaa-Kido/ZOAFBWB0.html",
+            "https://huggingface.co/datasets/tsdocode/vi-song-7k-public",
+            "https://www.youtube.com/watch?v=2YllmPaKhkY"
+          ]
+        }
+      ],
+      "pending": []
+    },
+    {
+      "requested_title": "Đám Cưới Miền Tây",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Đám Cưới Miền Tây",
+          "artist": "Hana Cẩm Tiên",
+          "version": "Bản gốc",
+          "source_url": "https://music.apple.com/us/song/1616195914"
+        }
+      ]
+    },
+    {
+      "requested_title": "Rồi Tới Luôn",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Rồi Tới Luôn",
+          "artist": "NAL",
+          "version": "Bản gốc",
+          "source_url": "https://music.amazon.com/albums/B0B2PFS3GG"
+        }
+      ]
+    },
+    {
+      "requested_title": "Yêu Là Cưới",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Yêu Là Cưới",
+          "artist": "Phát Hồ",
+          "version": "Không ghi biến thể",
+          "source_url": "https://music.apple.com/us/song/1631984856"
+        }
+      ]
+    },
+    {
+      "requested_title": "Cưới Thôi",
+      "status": "pending",
+      "playable": [],
+      "pending": [
+        {
+          "title": "Cưới Thôi",
+          "artist": "Masew, Masiu, B Ray & TAP",
+          "version": "Không ghi biến thể",
+          "source_url": "https://music.apple.com/vn/album/c%C6%B0%E1%BB%9Bi-th%C3%B4i/1794660762?i=1794660994"
+        }
+      ]
+    },
+    {
+      "requested_title": "Cô Thắm Không Về",
+      "status": "playable",
+      "playable": [
+        {
+          "title": "Cô Thắm Không Về",
+          "artist": "Phát Hồ, Jokes Bii, Sinike",
+          "version": "Bản gốc",
+          "source_url": "https://www.nhaccuatui.com/song/mlnzEWoupew1",
+          "catalog_id": "f2236f06bb664988d415e6f0",
+          "source_urls": [
+            "https://www.nhaccuatui.com/song/mlnzEWoupew1",
+            "https://zingmp3.vn/bai-hat/Co-Tham-Khong-Ve-Phat-Ho-JokeS-Bii-Sinike/ZZB8DB8B.html",
+            "https://open.spotify.com/track/1WdnyGs1uSntpCLgjwc3ps",
+            "https://www.nhaccuatui.com/playlist/UCcniA7u1ycK",
+            "https://kworb.net/spotify/country/vn_weekly_totals.html",
+            "https://www.youtube.com/watch?v=b8zBRwdG68I"
+          ]
+        }
+      ],
+      "pending": []
+    }
+  ],
+  "chart_checks": [
+    {
+      "publisher": "Apple Music",
+      "title": "Top 100: Vietnam",
+      "cadence": "daily",
+      "url": "https://music.apple.com/vn/playlist/top-100-vietnam/pl.550110ec6feb4ae0aff364bcde6d1372"
+    },
+    {
+      "publisher": "Apple Music",
+      "title": "Viral Viet Pop",
+      "url": "https://music.apple.com/vn/playlist/viral-viet-pop/pl.8f3d660ab42e40dc87c30287185fe787"
+    },
+    {
+      "publisher": "Apple Music",
+      "title": "Celebrate Tet",
+      "url": "https://music.apple.com/vn/playlist/celebrate-tet/pl.02aa67ab310d4c188654e55f2c764a36"
+    },
+    {
+      "publisher": "TikTok",
+      "title": "Year on TikTok 2021",
+      "url": "https://newsroom.tiktok.com/year-on-tiktok-2021-mot-nam-dac-biet?lang=vi-VN"
+    },
+    {
+      "publisher": "ChartEx",
+      "title": "Top TikTok Songs Vietnam",
+      "period_start": "2026-12-01",
+      "period_end": "2026-12-08",
+      "url": "https://chartex.com/tiktok/songs/7-days/vietnam"
+    },
+    {
+      "publisher": "Kworb",
+      "title": "TikTok Trending Songs – Vietnam",
+      "url": "https://kworb.net/charts/tiktok/vn.html"
+    }
+  ],
+  "metadata_scope": {
+    "source": "Bản ghi và phiên bản theo nguồn phát hành hoặc danh sách của nền tảng",
+    "tags": "Suy ra từ tiêu đề, phân nhóm nguồn và một số MV chính thức",
+    "language": "Tiếng Việt được ưu tiên dựa vào nguồn và thông tin bản phát hành",
+    "audio_analysis": "Có BPM, tông và thể loại từ Beatport cho hai bản đã đối chiếu. Chưa xử lý trực tiếp âm thanh hoặc toàn bộ lời của danh sách chờ.",
+    "acoustic_features_from_source_count": 2
+  },
+  "tag_counts": {
+    "Chúc Tết": 9,
+    "Chờ đợi người yêu": 10,
+    "Dân gian đương đại": 50,
+    "Gia đình": 52,
+    "Giao thừa": 1,
+    "Hot TikTok": 4,
+    "Hoài niệm": 52,
+    "Miền Tây": 13,
+    "Mùa xuân": 50,
+    "Nghĩa vụ quân sự": 6,
+    "Người lính": 47,
+    "Nhạc trẻ bất hủ": 51,
+    "Nhạc trẻ viral": 66,
+    "Nhập ngũ": 3,
+    "Nhớ cha mẹ": 18,
+    "Nhớ nhà": 12,
+    "Phản bội": 3,
+    "Thanh xuân": 5,
+    "Thất tình": 9,
+    "Tuyển tập TikTok": 1,
+    "Tuyển tập nghe dịp Tết": 14,
+    "Tuổi học trò": 3,
+    "Tình yêu": 3,
+    "Tình yêu người lính": 6,
+    "Tết Nguyên Đán": 87,
+    "Tết xa nhà": 2,
+    "Xa quê": 6,
+    "Xuất ngũ": 2,
+    "Xẩm": 1,
+    "Yêu xa": 4,
+    "Đoàn viên": 17,
+    "Đám cưới": 53
+  },
+  "chart_metadata_counts": {
+    "Top TikTok Songs Vietnam": 1,
+    "Apple Music Top 100 Việt Nam": 23,
+    "Year on TikTok 2021": 1
+  },
+  "executed_expansion": {
+    "active_tracks_in_supabase": 1622,
+    "new_playable_cc0_tracks": [
+      {
+        "title": "Duyên Thắm Trăm Năm",
+        "artist": "Songly.Gift (bản AI)",
+        "track_id": "79911361-b426-8162-acd5-746b561e5674",
+        "playback_http": 206,
+        "source_url": "https://songly.gift/vi/app/free/song/all/11e14f0285807ff9",
+        "license": "https://songly.gift/vi/app/free/license"
+      },
+      {
+        "title": "Mẹ Yêu Của Con",
+        "artist": "Songly.Gift (bản AI)",
+        "track_id": "7f8db9f6-27d4-8e64-ac02-93c065152de9",
+        "playback_http": 206,
+        "source_url": "https://songly.gift/vi/app/free/song/all/2c21ec7da3dc9952",
+        "license": "https://songly.gift/vi/app/free/license"
+      },
+      {
+        "title": "Tết Rộn Ràng Đón Xuân Sang",
+        "artist": "Songly.Gift (bản AI)",
+        "track_id": "eb116ad2-870d-8245-ad92-6b49ddbff023",
+        "playback_http": 206,
+        "source_url": "https://songly.gift/vi/app/free/song/all/b3775a24a208754c",
+        "license": "https://songly.gift/vi/app/free/license"
+      }
+    ],
+    "saved_audio_feature_estimates": 24,
+    "audio_model": "musicnn-deam-voice-v1",
+    "verified_lyric_keyword_rows": 2,
+    "lyric_sampling": {
+      "provider": "local faster-whisper small",
+      "sample_seconds": 62,
+      "scope": "CC0 recordings only"
+    },
+    "local_topic_year_and_chart_records": 1001,
+    "tiktok_observations_on_2026_12_08": 3,
+    "spotify_observations_on_2026_12_03": 12,
+    "tiktok_early_evidence": 4,
+    "supabase_topic_catalog_sync": "awaiting SQL editor access to apply migrations",
+    "checks": {
+      "backend_tests_passed": 200,
+      "frontend_tests_passed": 85,
+      "frontend_typecheck": "pass",
+      "live_query_cases_passed": 10,
+      "live_query_scope": "real Supabase/R2, test authentication on local API",
+      "browser_smoke": "Chromium with test authentication, real catalogue; T?t, missing song similarity, 2015?2020",
+      "enlistment_fallback_first": "Tr??ng S?n ??ng, Tr??ng S?n T?y"
+    }
+  }
+}

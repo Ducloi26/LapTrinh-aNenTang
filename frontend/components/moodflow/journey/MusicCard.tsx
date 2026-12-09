@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
-import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
-import { COLORS, Track } from '@/constants/moodflow';
-import Icon from '@/components/moodflow/shared/Icon';
+import Icon from "@/components/moodflow/shared/Icon";
+import { COLORS, Track } from "@/constants/moodflow";
+import React, { useState } from "react";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+
+import { request } from '@/services/api-client';
 
 interface MusicCardProps {
   track: Track;
   onPlay: () => void;
+  readOnly?: boolean;
   initialLiked?: boolean;
   onToggleLike?: (track: Track, isLiked: boolean) => void;
 }
@@ -13,26 +16,28 @@ interface MusicCardProps {
 export default function MusicCard({
   track,
   onPlay,
+  readOnly = false,
   initialLiked = false,
   onToggleLike,
 }: MusicCardProps) {
   const [liked, setLiked] = useState(initialLiked);
   const [loadingLike, setLoadingLike] = useState(false);
+  const [likeError, setLikeError] = useState<string | null>(null);
 
   const handleToggleLike = async () => {
-    const nextState = !liked;
-    setLiked(nextState);
-    if (onToggleLike) onToggleLike(track, nextState);
+    if (readOnly || loadingLike) return;
 
     try {
       setLoadingLike(true);
-      await fetch('http://localhost:5000/api/tracks/like', {
+      setLikeError(null);
+      const result = await request<{ liked: boolean }>('/tracks/like', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ track }),
       });
+      setLiked(result.liked);
+      onToggleLike?.(track, result.liked);
     } catch (err) {
-      console.error('Lỗi lưu thích bài hát:', err);
+      setLikeError(err instanceof Error ? err.message : 'Không lưu được bài thích.');
     } finally {
       setLoadingLike(false);
     }
@@ -40,6 +45,7 @@ export default function MusicCard({
 
   return (
     <View style={styles.card}>
+      {likeError && <Text accessibilityRole="alert" style={{ color: COLORS.danger }}>{likeError}</Text>}
       {/* Cover Art */}
       <View style={styles.coverWrap}>
         {track.cover ? (
@@ -49,7 +55,7 @@ export default function MusicCard({
         )}
       </View>
 
-      {/* Track Info & Actions */}
+      {/* Track Info  */}
       <View style={styles.infoWrap}>
         <View style={styles.topRow}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -72,20 +78,16 @@ export default function MusicCard({
             <Pressable onPress={onPlay} style={styles.actionBtn}>
               <Icon name="play" size={12} color="#FFF" />
             </Pressable>
-            <Pressable
-              onPress={handleToggleLike}
-              disabled={loadingLike}
-              style={styles.actionBtnTransparent}
-            >
-              <Icon
-                name="heart"
-                size={14}
-                color={liked ? '#F472B6' : COLORS.faint}
-              />
-            </Pressable>
-            <Pressable style={styles.actionBtnTransparent}>
-              <Icon name="plus" size={14} color={COLORS.faint} />
-            </Pressable>
+            {!readOnly && (
+              <>
+                <Pressable onPress={handleToggleLike} disabled={loadingLike} style={styles.actionBtnTransparent}>
+                  <Icon name="heart" size={14} color={liked ? '#F472B6' : COLORS.faint} />
+                </Pressable>
+                <Pressable style={styles.actionBtnTransparent}>
+                  <Icon name="plus" size={14} color={COLORS.faint} />
+                </Pressable>
+              </>
+            )}
           </View>
         </View>
 
@@ -98,7 +100,7 @@ export default function MusicCard({
 
         {/* Reason */}
         {track.reason ? (
-          <Text style={styles.reasonText}>"{track.reason}"</Text>
+          <Text style={styles.reasonText}>“{track.reason}”</Text>
         ) : null}
       </View>
     </View>
@@ -112,7 +114,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: 16,
     padding: 14,
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: 14,
     marginBottom: 8,
   },
@@ -120,28 +122,28 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: 11,
-    overflow: 'hidden',
-    backgroundColor: '#2A3155',
-    alignItems: 'center',
-    justifyContent: 'center',
+    overflow: "hidden",
+    backgroundColor: "#2A3155",
+    alignItems: "center",
+    justifyContent: "center",
   },
   coverImg: {
-    width: '100%',
-    height: '100%',
+    width: "100%",
+    height: "100%",
   },
   infoWrap: {
     flex: 1,
     minWidth: 0,
-    justifyContent: 'center',
+    justifyContent: "center",
   },
   topRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    justifyContent: "space-between",
     gap: 8,
   },
   title: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
     color: COLORS.text,
   },
   meta: {
@@ -184,30 +186,32 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   actionRow: {
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: 4,
-    alignItems: 'center',
+    alignItems: "center",
   },
-  actionBtn: {
+  actionBtn: {//play
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: "rgba(255,255,255,0.08)",
+    alignItems: "center",
+    justifyContent: "center",
   },
   actionBtnTransparent: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   reasonText: {
     marginTop: 6,
     fontSize: 11.5,
     color: COLORS.faint,
+
     lineHeight: 16,
     fontStyle: 'italic',
+
   },
 });

@@ -3,12 +3,12 @@ import { View, Text, StyleSheet, Platform } from 'react-native';
 import { COLORS } from '@/constants/moodflow';
 
 interface HourlyAreaChartProps {
-  data: Array<{ h: string; v: number }>;
+  data: { h: string; v: number }[];
 }
 
 export default function HourlyAreaChart({ data }: HourlyAreaChartProps) {
+  const maxVal = Math.max(1 / 60, ...data.map((d) => d.v));
   if (Platform.OS === 'web') {
-    const maxVal = Math.max(...data.map((d) => d.v));
     const width = 460;
     const height = 150;
     const padding = 20;
@@ -71,7 +71,7 @@ export default function HourlyAreaChart({ data }: HourlyAreaChartProps) {
     <View style={styles.fallbackRow}>
       {data.map((d) => (
         <View key={d.h} style={styles.fallbackCol}>
-          <View style={[styles.fallbackBar, { height: d.v * 2 }]} />
+          <View style={[styles.fallbackBar, { height: (d.v / maxVal) * 90 }]} />
           <Text style={styles.fallbackText}>{d.h}</Text>
         </View>
       ))}

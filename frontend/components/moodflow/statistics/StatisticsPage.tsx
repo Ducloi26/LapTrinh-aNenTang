@@ -1,221 +1,144 @@
-import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  ActivityIndicator,
-  ScrollView,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, moodById } from '@/constants/moodflow';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { COLORS, isMoodId, moodById } from '@/constants/moodflow';
 import SectionTitle from '@/components/moodflow/shared/SectionTitle';
-import Icon from '@/components/moodflow/shared/Icon';
 import HourlyAreaChart from '@/components/moodflow/statistics/HourlyAreaChart';
 import WeeklyBarChart from '@/components/moodflow/statistics/WeeklyBarChart';
 import DonutChart from '@/components/moodflow/music-dna/DonutChart';
-import SessionFeedbackModal from '@/components/moodflow/statistics/SessionFeedbackModal';
+import { fmtMin } from '@/services/journey-generator';
+import { getJourneyStatistics, type JourneyStatistics } from '@/services/journey-service';
 
 interface StatisticsPageProps {
-  userId?: string;
-  userName?: string;
-  currentJourney?: any;
+  userId: string;
+  feedbackRevision: number;
 }
 
-export default function StatisticsPage({
-  userId = 'guest',
-  userName = 'Người nghe',
-  currentJourney,
-}: StatisticsPageProps) {
-  const [loading, setLoading] = useState<boolean>(true);
-  const [statsData, setStatsData] = useState<any>(null);
-  const [feedbackModalOpen, setFeedbackModalOpen] = useState<boolean>(false);
+const DONUT_COLORS = ['#22D3EE', '#8B5CF6', '#F43F5E', '#F59E0B', '#10B981'];
 
-  // Màu sắc phân bổ Mood chuẩn
-  const DONUT_COLORS = ['#22D3EE', '#8B5CF6', '#F43F5E', '#F59E0B', '#10B981'];
-
-  const fetchStats = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(`http://localhost:5000/api/stats?userId=${userId}`);
-      const json = await res.json();
-      if (json.success && json.data) {
-        setStatsData(json.data);
-      }
-    } catch (err) {
-      console.error('Lỗi tải thống kê:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+export default function StatisticsPage({ userId, feedbackRevision }: StatisticsPageProps) {
+  const { width } = useWindowDimensions();
+  const compact = width < 700;
+  const [stats, setStats] = useState<JourneyStatistics | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    fetchStats();
-  }, [userId]);
+    const controller = new AbortController();
+    setError(null);
+    setStats(null);
+    void getJourneyStatistics(controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setStats(data); })
+      .catch((reason) => {
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : 'Không tải được thống kê.');
+        }
+      });
+    return () => controller.abort();
+  }, [userId, feedbackRevision, retry]);
 
   return (
     <View style={styles.container}>
-      {/* Header Row */}
-      <View style={styles.topHeaderRow}>
-        <View style={{ flex: 1 }}>
-          <SectionTitle
-            title="Thống kê Sức khỏe Tinh thần"
-            subtitle={`Toàn cảnh hành trình âm nhạc và mức độ phục hồi cảm xúc của bạn.`}
-          />
-        </View>
+      <SectionTitle title="Thống kê phiên nghe" />
 
-        {/* Nút bật Pop-up Đánh giá Cảm xúc */}
-        <Pressable
-          onPress={() => setFeedbackModalOpen(true)}
-          style={styles.feedbackBtnWrap}
-        >
-          <LinearGradient
-            colors={['#22D3EE', '#8B5CF6']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.feedbackBtnGradient}
-          >
-            <Text style={{ fontSize: 16 }}>✍️</Text>
-            <Text style={styles.feedbackBtnText}>Đánh giá phiên nghe</Text>
-          </LinearGradient>
-        </Pressable>
-      </View>
-
-      {loading && !statsData ? (
+      {error && (
         <View style={styles.loadingBox}>
-          <ActivityIndicator size="small" color="#22D3EE" />
-          <Text style={styles.loadingText}>Đang tổng hợp dữ liệu trị liệu âm nhạc...</Text>
+          <Text style={{ color: COLORS.danger }}>{error}</Text>
+          <Pressable onPress={() => setRetry(value => value + 1)}>
+            <Text style={{ color: COLORS.text }}>Thử lại</Text>
+          </Pressable>
         </View>
-      ) : (
+      )}
+
+      {!stats && !error && (
+        <View style={styles.loadingBox}>
+          <ActivityIndicator color="#22D3EE" />
+          <Text style={styles.loadingText}>Đang tải thống kê…</Text>
+        </View>
+      )}
+
+      {stats && (
         <>
-          {/* 4 Stat Cards từ Dữ liệu thật */}
           <View style={styles.statsRow}>
-            {/* Card 1: Tổng thời gian */}
             <View style={styles.statCard}>
-              <Text style={styles.statLabel}>Tổng thời gian trị liệu</Text>
-              <Text style={styles.statVal}>{statsData?.totalHours || '1.8 giờ'}</Text>
-              <View style={styles.subTrend}>
-                <Icon name="clock" size={13} color="#22D3EE" />
-                <Text style={styles.subTrendText}>
-                  {statsData?.totalMinutes || 105} phút tích lũy
-                </Text>
-              </View>
+              <Text style={styles.statLabel}>Thời gian nghe đã đánh giá</Text>
+              <Text style={styles.statVal}>{fmtMin(stats.totalListenedSeconds / 60)}</Text>
             </View>
-
-            {/* Card 2: Điểm đánh giá hiệu quả */}
             <View style={styles.statCard}>
-              <Text style={styles.statLabel}>Hiệu quả trung bình</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
-                <Text style={styles.statVal}>{statsData?.avgRating || '4.8'}</Text>
-                <Text style={{ fontSize: 16, color: '#FBBF24' }}>⭐⭐⭐⭐⭐</Text>
-              </View>
-              <View style={styles.subTrend}>
-                <Icon name="check" size={13} color="#10B981" />
-                <Text style={[styles.subTrendText, { color: '#10B981' }]}>
-                  {statsData?.completionRate || '84%'} hoàn thành
-                </Text>
-              </View>
+              <Text style={styles.statLabel}>Đánh giá trung bình</Text>
+              <Text style={styles.statVal}>{stats.avgRating ? stats.avgRating + ' / 5' : '—'}</Text>
             </View>
-
-            {/* Card 3: Điểm phục hồi cảm xúc */}
             <View style={styles.statCard}>
-              <Text style={styles.statLabel}>Cân bằng Tinh thần</Text>
-              <Text style={styles.statVal}>{statsData?.wellnessScore || '88%'}</Text>
-              <View style={styles.subTrend}>
-                <Icon name="trending" size={13} color="#22D3EE" />
-                <Text style={styles.subTrendText}>Chuyển biến tích cực</Text>
-              </View>
+              <Text style={styles.statLabel}>Phiên đã đánh giá</Text>
+              <Text style={styles.statVal}>{stats.evaluationCount}</Text>
             </View>
-
-            {/* Card 4: Chuỗi ngày chánh niệm */}
             <View style={styles.statCard}>
-              <Text style={styles.statLabel}>Chuỗi chánh niệm</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={styles.statVal}>{statsData?.streakDays || 3} ngày</Text>
-                <Text style={{ fontSize: 20 }}>🔥</Text>
-              </View>
-              <Text style={styles.subStreakText}>Duy trì thói quen mỗi ngày</Text>
+              <Text style={styles.statLabel}>Hành trình đã lưu</Text>
+              <Text style={styles.statVal}>{stats.savedJourneyCount}</Text>
             </View>
           </View>
 
-          {/* Hourly Area Chart + Mood Donut */}
-          <View style={styles.chartsRow}>
-            <View style={[styles.chartCard, { flex: 1.3 }]}>
+          <View style={[styles.chartsRow, compact && styles.chartsRowCompact]}>
+            <View style={[styles.chartCard, !compact && styles.chartColumn, !compact && styles.hourlyChart]}>
               <View style={styles.chartHeader}>
-                <Text style={styles.chartTitle}>THỜI GIAN NGHE THEO KHUNG GIỜ SINH HỌC</Text>
-                <Text style={styles.chartSubtitle}>Biểu đồ sóng năng lượng theo các mốc trong ngày</Text>
+                <Text style={styles.chartTitle}>Thời gian nghe theo khung giờ</Text>
+                <Text style={styles.chartSubtitle}>Số phút theo giờ bắt đầu phiên (UTC)</Text>
               </View>
-              <HourlyAreaChart data={statsData?.hourlyActivity || []} />
+              {stats.hourlyActivity.some(({ v }) => v > 0)
+                ? <HourlyAreaChart data={stats.hourlyActivity} />
+                : <Text style={styles.chartSubtitle}>Chưa có phiên được đo thời lượng.</Text>}
             </View>
-
-            <View style={[styles.chartCard, { flex: 1 }]}>
+            <View style={[styles.chartCard, !compact && styles.chartColumn]}>
               <View style={styles.chartHeader}>
-                <Text style={styles.chartTitle}>PHÂN BỔ SẮC THÁI CẢM XÚC</Text>
-                <Text style={styles.chartSubtitle}>Tỷ lệ các trạng thái tâm lý bạn hướng đến</Text>
+                <Text style={styles.chartTitle}>Tâm trạng sau khi nghe</Text>
               </View>
-              <DonutChart
-                data={statsData?.moodDistribution || []}
-                colors={DONUT_COLORS}
-              />
+              {stats.moodDistribution.length
+                ? <DonutChart data={stats.moodDistribution} colors={DONUT_COLORS} />
+                : <Text style={styles.chartSubtitle}>Chưa có đánh giá.</Text>}
             </View>
           </View>
 
-          {/* Weekly Bar Chart */}
           <View style={styles.chartCard}>
             <View style={styles.chartHeader}>
-              <Text style={styles.chartTitle}>MỨC ĐỘ THỰC HIỆN LIỆU TRÌNH TRONG TUẦN (7 NGÀY)</Text>
-              <Text style={styles.chartSubtitle}>Thời lượng và tỷ lệ duy trì từ Thứ 2 đến Chủ Nhật</Text>
+              <Text style={styles.chartTitle}>Thời gian nghe trong 7 ngày gần đây</Text>
+              <Text style={styles.chartSubtitle}>Số phút theo ngày bắt đầu phiên (UTC)</Text>
             </View>
-            <WeeklyBarChart data={statsData?.weeklyCompletion || []} />
+            {stats.weeklyListening.some(({ v }) => v > 0)
+              ? <WeeklyBarChart data={stats.weeklyListening} />
+              : <Text style={styles.chartSubtitle}>Chưa có phiên được đo thời lượng trong 7 ngày qua.</Text>}
           </View>
 
-          {/* Recent Evaluations List */}
-          {statsData?.recentEvaluations && statsData.recentEvaluations.length > 0 && (
+          {stats.recentEvaluations.length > 0 && (
             <View style={styles.evalSectionCard}>
               <View style={styles.evalHeaderRow}>
-                <View>
-                  <Text style={styles.evalSectionTitle}>Nhật ký Cải thiện Cảm xúc sau phiên nghe</Text>
-                  <Text style={styles.evalSectionSub}>
-                    Dữ liệu khảo sát từ Pop-up phản hồi của bạn được lưu an toàn trong CSDL
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => setFeedbackModalOpen(true)}
-                  style={styles.addEvalBtn}
-                >
-                  <Text style={styles.addEvalBtnText}>+ Thêm đánh giá</Text>
-                </Pressable>
+                <Text style={styles.evalSectionTitle}>Đánh giá gần đây</Text>
               </View>
-
               <View style={styles.evalList}>
-                {statsData.recentEvaluations.map((e: any, index: number) => {
-                  const bMood = moodById(e.mood_before);
-                  const aMood = moodById(e.mood_after);
+                {stats.recentEvaluations.map((evaluation) => {
+                  const before = isMoodId(evaluation.mood_before) ? moodById(evaluation.mood_before) : null;
+                  const after = moodById(evaluation.mood_after);
+                  const duration = evaluation.listened_seconds
+                    ? 'Đã nghe ' + fmtMin(evaluation.listened_seconds / 60)
+                    : evaluation.duration_minutes ? 'Kế hoạch ' + fmtMin(evaluation.duration_minutes) : null;
                   return (
-                    <View key={e.id || index} style={styles.evalItem}>
+                    <View key={evaluation.id} style={styles.evalItem}>
                       <View style={styles.evalTopRow}>
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.evalJourneyTitle}>🎵 {e.journey_title}</Text>
+                          <Text style={styles.evalJourneyTitle}>{evaluation.journey_title}</Text>
                           <View style={styles.evalMoodTransition}>
-                            <Text style={styles.moodTagText}>
-                              Trước: {bMood?.emoji || '😰'} {bMood?.label || e.mood_before}
-                            </Text>
-                            <Text style={styles.arrowText}>➔</Text>
-                            <Text style={[styles.moodTagText, styles.moodAfterText]}>
-                              Sau: {aMood?.emoji || '😌'} {aMood?.label || e.mood_after}
-                            </Text>
+                            {before && (
+                              <Text style={styles.moodTagText}>Trước: {before.emoji} {before.label}</Text>
+                            )}
+                            <Text style={styles.moodTagText}>Sau: {after.emoji} {after.label}</Text>
                           </View>
                         </View>
-
                         <View style={styles.evalRatingBadge}>
-                          <Text style={styles.evalRatingText}>{'⭐'.repeat(e.rating || 5)}</Text>
-                          <Text style={styles.evalDurationText}>{e.duration_minutes || 30} phút</Text>
+                          <Text style={styles.evalRatingText}>{evaluation.rating} / 5 ⭐</Text>
+                          {duration && <Text style={styles.evalDurationText}>{duration}</Text>}
                         </View>
                       </View>
-
-                      {e.feedback_note ? (
-                        <Text style={styles.evalNoteText}>"{e.feedback_note}"</Text>
-                      ) : null}
+                      {!!evaluation.feedback_note && (
+                        <Text style={styles.evalNoteText}>“{evaluation.feedback_note}”</Text>
+                      )}
                     </View>
                   );
                 })}
@@ -224,17 +147,6 @@ export default function StatisticsPage({
           )}
         </>
       )}
-
-      {/* Pop-up Đánh giá Phiên Trị liệu Âm nhạc */}
-      <SessionFeedbackModal
-        visible={feedbackModalOpen}
-        onClose={() => setFeedbackModalOpen(false)}
-        onFeedbackSubmitted={() => {
-          fetchStats();
-        }}
-        userId={userId}
-        journey={currentJourney}
-      />
     </View>
   );
 }
@@ -245,30 +157,6 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     width: '100%',
     paddingBottom: 70,
-  },
-  topHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginBottom: 8,
-  },
-  feedbackBtnWrap: {
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  feedbackBtnGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-  },
-  feedbackBtnText: {
-    color: '#FFF',
-    fontSize: 13.5,
-    fontWeight: '800',
   },
   loadingBox: {
     padding: 40,
@@ -306,31 +194,22 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontWeight: '800',
   },
-  subTrend: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 8,
-  },
-  subTrendText: {
-    fontSize: 12,
-    color: '#22D3EE',
-    fontWeight: '600',
-  },
-  subStreakText: {
-    fontSize: 12,
-    color: '#F59E0B',
-    marginTop: 8,
-    fontWeight: '600',
-  },
   chartsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 18,
     marginBottom: 18,
   },
-  chartCard: {
+  chartsRowCompact: {
+    flexDirection: 'column',
+    flexWrap: 'nowrap',
+  },
+  chartColumn: {
     minWidth: 320,
+    flex: 1,
+  },
+  hourlyChart: { flex: 1.3 },
+  chartCard: {
     backgroundColor: COLORS.surface2,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -375,24 +254,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: COLORS.text,
-  },
-  evalSectionSub: {
-    fontSize: 12,
-    color: COLORS.faint,
-    marginTop: 2,
-  },
-  addEvalBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: 'rgba(34, 211, 238, 0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(34, 211, 238, 0.3)',
-  },
-  addEvalBtnText: {
-    color: '#22D3EE',
-    fontSize: 12,
-    fontWeight: '700',
   },
   evalList: {
     gap: 12,
