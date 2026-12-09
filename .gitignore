@@ -56,6 +56,7 @@ data/
 
 # Tài liệu kế hoạch & word (không push lên git)
 /THONG_KE_CHUC_NANG_DA_LAM/
+/docs/TIEU_LUAN_MOODFLOW.md
 *.docx
 *.doc
 KE_HOACH_CHI_TIET.*
